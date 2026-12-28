@@ -2,7 +2,7 @@
 
 import { useActionState, useState, useTransition } from "react";
 import Chat from "@/components/Chat";
-import type { Lead, LeadItem } from "@/db/schema";
+import type { Lead, LeadItem, LeadMeasurement, LeadPromise } from "@/db/schema";
 import { CHECKS, CONDITION, DUE_HINTS, KIT, PAUSE_REASONS, PAYMENT_LABEL, PROBLEMS } from "@/data/orderOptions";
 import { WARRANTY_TERMS } from "@/data/warranty";
 import { orderLabel, STAGE_LABEL } from "@/lib/stage";
@@ -10,7 +10,8 @@ import DeleteLead from "../../DeleteLead";
 import { resumeLead } from "../actions";
 import { advance, back, pause, refuse, saveDue, saveLocation, savePayment, savePrepayment, saveWarranty, unrefuse } from "./actions";
 import { ChipSet, CopyText, OneOf, TextField } from "./Fields";
-import Items, { type StockPart } from "./Items";
+import Items, { type StockPart, type TeamMember } from "./Items";
+import { Measurements, Promises } from "./Measure";
 import { PhotoSlots, SignaturePad, type PhotoInfo } from "./Media";
 import Hint from "../../Hint";
 import type { HintKey } from "@/data/hints";
@@ -64,6 +65,10 @@ function notifyHint(lead: Lead, telegram: boolean | null): string {
 export default function OrderScreen({
   lead,
   items,
+  measurements,
+  promises,
+  team,
+  names,
   photos,
   signed,
   stageTimes,
@@ -78,6 +83,13 @@ export default function OrderScreen({
 }: {
   lead: Lead;
   items: LeadItem[];
+  /** Заміри батареї й зарядки до/після ремонту */
+  measurements: LeadMeasurement[];
+  /** Що сказали клієнту */
+  promises: LeadPromise[];
+  /** Майстри: для «хто виконав» */
+  team: TeamMember[];
+  names: Record<string, string>;
   photos: PhotoInfo[];
   signed: { intake: boolean; handover: boolean };
   /** Коли заявка вперше потрапила на кожен етап */
@@ -286,7 +298,7 @@ export default function OrderScreen({
                     Роботи і деталі <span className={styles.required}>· хоча б одна робота</span>
                     <Hint id="items" label="Роботи і деталі" />
                   </p>
-                  <Items id={lead.id} items={items} stock={stock} locked={lead.paidAt !== null} />
+                  <Items id={lead.id} items={items} stock={stock} team={team} locked={lead.paidAt !== null} />
                 </div>
               </div>
             )}
@@ -400,6 +412,23 @@ export default function OrderScreen({
               </div>
             )}
           </section>
+
+          {/* Дані «для себе»: заміри, що пообіцяли клієнту. Видно на будь-якому кроці. */}
+          {lead.channel === "own" && (
+            <section className={styles.card} aria-labelledby="data-title">
+              <h2 id="data-title" className={styles.cardTitle}>
+                Заміри й записи <span className={styles.labelHint}>· лише для своїх</span>
+              </h2>
+              <div className={styles.grid2}>
+                <div className={styles.col}>
+                  <Measurements id={lead.id} rows={measurements} />
+                </div>
+                <div className={styles.col}>
+                  <Promises id={lead.id} promises={promises} names={names} />
+                </div>
+              </div>
+            </section>
+          )}
 
           {/* У магазину «Онлайн» клієнта немає — листуватися нема з ким */}
           {lead.channel === "own" && (

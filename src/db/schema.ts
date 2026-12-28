@@ -5,6 +5,7 @@ import {
   pgEnum,
   pgSequence,
   pgTable,
+  real,
   text,
   timestamp,
   uniqueIndex,
@@ -467,6 +468,9 @@ export type Part = typeof parts.$inferSelect;
 
 export const leadItemKind = pgEnum("lead_item_kind", ["work", "part"]);
 
+/** Походження деталі — щоб у спірному випадку було видно, що саме поставили */
+export const partOrigin = pgEnum("part_origin", ["original", "oem", "copy", "used"]);
+
 /**
  * Роботи й деталі в заявці — замість однієї `price`. Сума для клієнта =
  * сума price усіх рядків; cost бачить лише майстер (собівартість деталі).
@@ -488,6 +492,12 @@ export const leadItems = pgTable(
     partId: uuid("part_id").references(() => parts.id, { onDelete: "set null" }),
     /** Коли списали зі складу — щоб не списати двічі */
     writtenOffAt: timestamp("written_off_at", { withTimezone: true }),
+    /** Яка деталь: оригінал, OEM, копія чи б/в. NULL — ще не вказали (і для робіт). */
+    origin: partOrigin("origin"),
+    /** Хто постачальник деталі: «GSM-Forsage», «розбірка» — лише для себе */
+    supplier: text("supplier"),
+    /** Хто з майстрів виконав роботу чи поставив деталь — його пошта */
+    doneBy: text("done_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("lead_items_lead_idx").on(t.leadId)],
@@ -697,3 +707,62 @@ export const siteEvents = pgTable(
   },
   (t) => [index("site_events_at_idx").on(t.at)],
 );
+
+export const measureKind = pgEnum("measure_kind", ["battery", "charging"]);
+export const measurePhase = pgEnum("measure_phase", ["before", "after"]);
+
+/**
+ * Заміри до й після ремонту: батарея (серійний номер, цикли, ємність, напруга)
+ * і зарядка (В, А, Вт). Один рядок на заявку + вид + «до/після»; поля, яких
+ * немає для цього виду, лишаються порожніми. Лише для себе — клієнт не бачить.
+ */
+export const leadMeasurements = pgTable(
+  "lead_measurements",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    kind: measureKind("kind").notNull(),
+    phase: measurePhase("phase").notNull(),
+    /** Серійний номер акумулятора чи пристрою */
+    serial: text("serial"),
+    /** Кількість циклів заряду */
+    cycles: integer("cycles"),
+    /** Ємність відносно нової, % (0–100) */
+    capacityPct: integer("capacity_pct"),
+    /** Напруга, В */
+    voltage: real("voltage"),
+    /** Струм, А */
+    amps: real("amps"),
+    /** Потужність, Вт */
+    watts: real("watts"),
+    /** Чим міряли: зарядка, кабель, USB-тестер */
+    tool: text("tool"),
+    note: text("note"),
+    /** Пошта майстра, який вніс заміри */
+    actor: text("actor"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("lead_measurements_slot_idx").on(t.leadId, t.kind, t.phase)],
+);
+
+export type LeadMeasurement = typeof leadMeasurements.$inferSelect;
+
+/** Що пообіцяли чи сказали клієнту: ціна, терміни, гарантія, ризики. Лише для себе. */
+export const leadPromises = pgTable(
+  "lead_promises",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    /** Пошта майстра, який записав */
+    actor: text("actor"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("lead_promises_lead_idx").on(t.leadId, t.createdAt)],
+);
+
+export type LeadPromise = typeof leadPromises.$inferSelect;
