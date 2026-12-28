@@ -11,6 +11,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 /** Звідки прийшла заявка — відповідає полю `source` у формах */
 // manual — заявку завів сам майстер: клієнт подзвонив чи прийшов без запису
@@ -122,6 +123,8 @@ export const leads = pgTable(
     prepayment: integer("prepayment"),
     /** Коли передоплата надійшла. NULL = ще чекаємо. */
     prepaidAt: timestamp("prepaid_at", { withTimezone: true }),
+    /** Чим внесли передоплату. NULL = не вказано (старі записи) */
+    prepaymentMethod: paymentMethod("prepayment_method"),
 
     /** Коли клієнт розрахувався повністю. NULL = ще не оплачено. */
     paidAt: timestamp("paid_at", { withTimezone: true }),
@@ -425,6 +428,8 @@ export const expenses = pgTable(
     amount: integer("amount").notNull(),
     category: expenseCategory("category").notNull().default("other"),
     note: text("note"),
+    /** Чим заплатили. NULL = не вказано (старі записи) */
+    method: paymentMethod("method"),
 
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -766,3 +771,36 @@ export const leadPromises = pgTable(
 );
 
 export type LeadPromise = typeof leadPromises.$inferSelect;
+
+/**
+ * Зміна каси. Каса одна спільна, тож відкритою може бути лише одна зміна —
+ * це гарантує частковий унікальний індекс у самій базі, а не лише код.
+ * Суми закритої зміни — знімок: пізні правки грошей заявок їх не переписують.
+ */
+export const cashShifts = pgTable(
+  "cash_shifts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    /** Хто відкрив і веде зміну (пошта майстра) */
+    master: text("master").notNull(),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Розмін на початок: порахована готівка попередньої зміни (першу вписує власник) */
+    openingCash: integer("opening_cash").notNull().default(0),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    /** Хто закрив: сам майстер або власник, якщо зміну забули закрити */
+    closedBy: text("closed_by"),
+    /** Скільки забрали з каси при закритті */
+    collected: integer("collected").notNull().default(0),
+    /** Скільки готівки лишилось у касі після того, як частину забрали */
+    countedCash: integer("counted_cash"),
+    /** Очікувана готівка в момент закриття — знімок */
+    expectedCash: integer("expected_cash"),
+    note: text("note"),
+  },
+  (t) => [
+    index("cash_shifts_opened_at_idx").on(t.openedAt),
+    uniqueIndex("cash_shifts_one_open_idx").on(sql`(${t.closedAt} is null)`).where(sql`${t.closedAt} is null`),
+  ],
+);
+
+export type CashShift = typeof cashShifts.$inferSelect;

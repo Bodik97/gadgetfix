@@ -21,22 +21,6 @@
   color: var(--text-3);
 }
 
-.input {
-  width: 104px;
-  padding: 9px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--field-border);
-  background: var(--field-bg);
-  color: var(--text);
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
-}
-
-.input:focus-visible {
-  outline: none;
-  border-color: var(--border-active);
-}
-
 .profit,
 .profitBad {
   padding: 9px 4px;
@@ -56,38 +40,9 @@
   color: var(--danger);
 }
 
-.paid {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-bottom: 9px;
-  margin-left: auto;
-  font-size: 14.5px;
-  color: var(--text-2);
-  cursor: pointer;
-  user-select: none;
-}
-
-.paid input {
-  width: 17px;
-  height: 17px;
-  accent-color: var(--accent-text);
-  cursor: pointer;
-}
-
 @media (max-width: 620px) {
   .form {
     gap: 12px;
-  }
-
-  .input {
-    width: 92px;
-  }
-
-  .paid {
-    margin-left: 0;
-    width: 100%;
-    padding-bottom: 0;
   }
 }
 
@@ -101,47 +56,12 @@
   color: var(--text-2);
 }
 
-/* Дві відмітки стоять разом: передоплата й повний розрахунок */
-.marks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 18px;
+/* Гроші в Архіві лише для перегляду — змінюють у картці заявки */
+.edit {
   margin-left: auto;
   padding-bottom: 9px;
-}
-
-@media (max-width: 620px) {
-  .marks {
-    margin-left: 0;
-    width: 100%;
-    padding-bottom: 0;
-  }
-}
-
-/* Підказка з минулих цін: натиснув — ціна підставилась і збереглась */
-.hint {
-  justify-self: start;
-  margin-top: 4px;
-  padding: 3px 9px;
-  border: 1px dashed var(--border);
-  border-radius: var(--r-pill);
-  background: none;
-  color: var(--text-3);
-  font: inherit;
-  font-size: 12px;
-  line-height: 1.4;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: border-color .15s, color .15s;
-}
-
-.hint:hover {
-  border-color: var(--accent-text);
-  border-style: solid;
+  font-size: 14px;
   color: var(--accent-text);
-}
-
-.hintRange,
-.hintCount {
-  color: var(--text-3);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }

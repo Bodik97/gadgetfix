@@ -27,6 +27,7 @@ export async function addExpense(input: {
   category: Expense["category"];
   note: string | null;
   spentAt: Date;
+  method: Expense["method"];
 }): Promise<void> {
   await getDb().insert(expenses).values(input);
 }

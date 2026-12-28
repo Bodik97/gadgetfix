@@ -1,0 +1,74 @@
+/* Зміна каси: телефон в одній руці — поля на всю ширину, великі кнопки */
+.card {
+  display: grid;
+  gap: 18px;
+  max-width: 560px;
+  padding: 22px;
+  border-radius: 22px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+}
+
+.status {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+.muted {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 14.5px;
+}
+
+.form {
+  display: grid;
+  gap: 14px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.label {
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.big {
+  width: 100%;
+  min-height: 56px;
+}
+
+/* Розрахунок зміни — бачить лише власник */
+.lines {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.line,
+.lineTotal {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lineTotal {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  font-weight: 700;
+}
+
+.diffOk {
+  color: var(--accent-text);
+}
+
+.diffBad {
+  color: var(--danger);
+}

@@ -10,6 +10,7 @@ import { leadItems, leadPhotos, leads, leadSignatures } from "@/db/schema";
 
 const m = vi.hoisted(() => ({
   admin: true as boolean,
+  role: "owner" as "owner" | "master",
   told: [] as string[],
   offered: 0,
   closed: 0,
@@ -24,7 +25,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/lib/admin", () => ({
-  currentAdmin: async () => (m.admin ? { name: "Богдан", email: "b@x.ua", role: "owner" } : null),
+  currentAdmin: async () => (m.admin ? { name: "Богдан", email: "b@x.ua", role: m.role } : null),
 }));
 vi.mock("@/lib/clientBot", () => ({
   notifyClientStatus: async (lead: { status: string }) => {
@@ -52,7 +53,7 @@ vi.mock("workflow/api", () => ({
 }));
 vi.mock("@/workflows/remind-price", () => ({ remindPriceLater: () => {} }));
 
-import { addItem, advance, pause, refuse, saveList, savePrepayment, saveText, uploadPhoto } from "@/app/admin/zayavky/[id]/actions";
+import { addItem, advance, fixMoney, pause, refuse, saveList, savePayment, savePrepayment, saveText, uploadPhoto } from "@/app/admin/zayavky/[id]/actions";
 
 const ID = "11111111-1111-1111-1111-111111111111";
 const form = (fields: Record<string, string | string[]>) => {
@@ -98,6 +99,7 @@ const updates = () => fake.writes().filter((q) => q.sql.startsWith('update "lead
 beforeEach(() => {
   fake.reset();
   m.admin = true;
+  m.role = "owner";
   m.told = [];
   m.offered = 0;
   m.closed = 0;
@@ -195,10 +197,31 @@ describe("гроші", () => {
     expect(fake.writes()).toEqual([]);
   });
 
-  it("передоплата з сумою ставить і дату — галочки «внесено 0 ₴» більше немає", async () => {
-    expect(await savePrepayment(form({ id: ID, amount: "300" }))).toBeNull();
-    expect(updates()[0].sql).toMatch(/"prepayment" = \$1, "prepaid_at" = \$2/);
-    expect(updates()[0].params[0]).toBe(300);
+  it("передоплата з сумою ставить спосіб і дату — галочки «внесено 0 ₴» більше немає", async () => {
+    fake.onSelect(leads, () => [LEAD]);
+    expect(await savePrepayment(form({ id: ID, amount: "300", method: "cash" }))).toBeNull();
+    expect(updates()[0].sql).toMatch(/"prepayment" = \$1, "prepaid_at" = \$2, "prepayment_method" = \$3/);
+    expect(updates()[0].params.slice(0, 3)).toEqual([300, expect.any(String), "cash"]);
+  });
+
+  it("передоплата без способу — підказка, нічого не пишемо", async () => {
+    fake.onSelect(leads, () => [LEAD]);
+    expect(await savePrepayment(form({ id: ID, amount: "300" }))).toMatch(/готівка, картка чи переказ/);
+    expect(updates()).toEqual([]);
+  });
+
+  it("змінили суму передоплати — дата лишається першою", async () => {
+    const first = new Date("2026-12-01T09:00:00Z");
+    fake.onSelect(leads, () => [{ ...LEAD, prepayment: 300, prepaidAt: first, prepaymentMethod: "cash" }]);
+    expect(await savePrepayment(form({ id: ID, amount: "500", method: "card" }))).toBeNull();
+    expect(updates()[0].params.slice(0, 3)).toEqual([500, first.toISOString(), "card"]);
+  });
+
+  it("після оплати передоплату й спосіб оплати майстер не змінить", async () => {
+    fake.onSelect(leads, () => [{ ...LEAD, paidAt: new Date() }]);
+    expect(await savePrepayment(form({ id: ID, amount: "300", method: "cash" }))).toMatch(/виправляє власник/);
+    await savePayment(form({ id: ID, value: "card" }));
+    expect(updates()).toEqual([]);
   });
 
   it("після оплати роботу не додати", async () => {
@@ -270,3 +293,62 @@ describe("перевірка вводу в діях", () => {
     expect(fake.writes()).toEqual([]);
   });
 });
+
+describe("fixMoney — «Виправити гроші» після оплати", () => {
+  const PAID = {
+    ...LEAD,
+    stage: "issued",
+    price: 1500,
+    partsCost: 600,
+    prepayment: 500,
+    prepaidAt: new Date("2026-12-01T09:00:00Z"),
+    prepaymentMethod: "cash",
+    paymentMethod: "cash",
+    paidAt: new Date("2026-12-05T15:00:00Z"),
+  };
+  const same = { id: ID, price: "1500", partsCost: "600", prepayment: "500", prepaymentMethod: "cash", paymentMethod: "cash", paid: "on" };
+
+  it("майстру сервер відмовляє — навіть з підробленою формою", async () => {
+    m.role = "master";
+    fake.onSelect(leads, () => [PAID]);
+    expect(await fixMoney(form({ ...same, price: "1" }))).toMatch(/лише власник/);
+    expect(fake.writes()).toEqual([]);
+  });
+
+  it("власник: пишемо лише змінене, в історії «було → стало» і хто", async () => {
+    fake.onSelect(leads, () => [PAID]);
+    expect(await fixMoney(form({ ...same, price: "1700", paymentMethod: "card" }))).toBeNull();
+    const [update, event] = fake.writes();
+    expect(update.sql).toMatch(/^update "leads" set "price" = \$1, "payment_method" = \$2, "updated_at"/);
+    expect(update.params.slice(0, 2)).toEqual([1700, "card"]);
+    expect(event.sql).toMatch(/^insert into "lead_events"/);
+    expect(event.params).toEqual(
+      expect.arrayContaining([
+        `Виправлено гроші: Ціна: ${(1500).toLocaleString("uk-UA")} ₴ → ${(1700).toLocaleString("uk-UA")} ₴; Чим оплатили решту: готівка → картка`,
+        "b@x.ua",
+      ]),
+    );
+  });
+
+  it("нічого не змінили — нічого не пишемо", async () => {
+    fake.onSelect(leads, () => [PAID]);
+    expect(await fixMoney(form(same))).toBeNull();
+    expect(fake.writes()).toEqual([]);
+  });
+
+  it("передоплата більша за ціну — підказка", async () => {
+    fake.onSelect(leads, () => [PAID]);
+    expect(await fixMoney(form({ ...same, prepayment: "2000" }))).toMatch(/не може бути більшою/);
+    expect(fake.writes()).toEqual([]);
+  });
+
+  it("зняли «оплачено» — дата оплати стирається; поставили знову — береться сьогоднішня", async () => {
+    fake.onSelect(leads, () => [PAID]);
+    const unpaid: Record<string, string> = { ...same };
+    delete unpaid.paid;
+    expect(await fixMoney(form(unpaid))).toBeNull();
+    expect(updates()[0].sql).toMatch(/set "paid_at" = \$1/);
+    expect(updates()[0].params[0]).toBeNull();
+  });
+});
+

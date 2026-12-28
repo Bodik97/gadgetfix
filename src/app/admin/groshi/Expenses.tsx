@@ -72,6 +72,19 @@ export default function Expenses({ rows, today }: { rows: ExpenseRow[]; today: s
           </label>
 
           <label className={styles.field}>
+            <span className={styles.label}>Чим заплатили</span>
+            {/* Наперед нічого не вибрано: від способу залежить, чи віднімати з готівки в зміні */}
+            <select name="method" className="field" defaultValue="" required>
+              <option value="" disabled>
+                Оберіть
+              </option>
+              <option value="cash">Готівка</option>
+              <option value="card">Картка</option>
+              <option value="transfer">Переказ</option>
+            </select>
+          </label>
+
+          <label className={styles.field}>
             <span className={styles.label}>Коли</span>
             <input name="spentAt" className="field" type="date" defaultValue={today} />
           </label>
