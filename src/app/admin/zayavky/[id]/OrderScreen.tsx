@@ -9,7 +9,7 @@ import { orderLabel, STAGE_LABEL } from "@/lib/stage";
 import DeleteLead from "../../DeleteLead";
 import { resumeLead } from "../actions";
 import { advance, back, fixMoney, pause, refuse, saveDue, saveLocation, savePayment, savePrepayment, saveWarranty, unrefuse } from "./actions";
-import { moneyChanges, type MoneyState } from "@/lib/moneyFix";
+import { moneyChanges, recordsToday, type MoneyState } from "@/lib/moneyFix";
 import { ChipSet, CopyText, OneOf, TextField } from "./Fields";
 import Items, { type StockPart, type TeamMember } from "./Items";
 import { Measurements, Promises } from "./Measure";
@@ -743,6 +743,9 @@ function FixMoney({ lead }: { lead: Lead }) {
               <li key={c}>{c}</li>
             ))}
           </ul>
+          {recordsToday(before, after) && (
+            <p className={styles.labelHint}>Ця оплата запишеться на сьогодні. Готівка потрапить у поточну зміну каси.</p>
+          )}
           <div className={styles.prepayRow}>
             <button type="button" className={styles.softBtn} onClick={save} disabled={pending}>
               {pending ? "Зберігаємо…" : "Так, зберегти"}

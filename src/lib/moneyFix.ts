@@ -29,3 +29,12 @@ export function moneyChanges(before: MoneyState, after: MoneyState): string[] {
     (f) => `${f.label}: ${f.show(before[f.key] as never)} → ${f.show(after[f.key] as never)}`,
   );
 }
+
+/**
+ * Чи з'являються гроші, яких раніше не було: «оплачено» ні → так або нова
+ * передоплата. Сервер ставить їм сьогоднішню дату (стару не переписує),
+ * тож вони потрапляють у сьогоднішню Касу й поточну зміну.
+ */
+export function recordsToday(before: MoneyState, after: MoneyState): boolean {
+  return (!before.paid && after.paid) || (before.prepayment === null && after.prepayment !== null);
+}
