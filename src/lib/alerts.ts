@@ -31,6 +31,10 @@ export async function reportError(
 
   if (isControlFlow(digest)) return;
 
+  // POST із вигаданим номером server action шлють боти-сканери; Next його
+  // просто відхиляє, сайту це не шкодить, а чат засмічує
+  if (message.startsWith("Failed to find Server Action")) return;
+
   // Шлях без параметрів: у них буває телефон чи пошта з пошуку в адмінці
   const path = request.path.split("?")[0];
   const where = context.routePath ?? path;

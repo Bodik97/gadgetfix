@@ -446,7 +446,15 @@ describe("createLead — заявка, яку заводить майстер", 
   it("без імені чи телефону — підказка, без запису", async () => {
     expect(await create({ name: "О", phone: "0733150238" })).toMatch(/імʼя клієнта/);
     expect(await create({ name: "Олег2", phone: "0733150238" })).toMatch(/лише літери/);
-    expect(await create({ name: "Олег", phone: "123" })).toMatch(/телефон/);
+    expect(await create({ name: "Олег", phone: "" })).toMatch(/Впишіть номер телефону/);
+    expect(fake.writes()).toEqual([]);
+  });
+
+  it("неправильний телефон — точна причина, без запису", async () => {
+    expect(await create({ name: "Олег", phone: "123" })).toBe("Допишіть номер: бракує ще 7 цифр.");
+    expect(await create({ name: "Олег", phone: "+38 011 111 11 11" })).toBe(
+      "Перевірте номер: такого коду оператора немає.",
+    );
     expect(fake.writes()).toEqual([]);
   });
 

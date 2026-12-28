@@ -21,7 +21,7 @@ import { pushStatusToClient } from "@/lib/statusPush";
 import { statusToStage } from "@/lib/stage";
 import { normalizeUaPhone } from "@/lib/phone";
 import { dropPhotos, readPair, savePhoto } from "@/lib/photoPair";
-import { LIMITS, plainText, validName } from "@/lib/validate";
+import { LIMITS, phoneProblem, plainText, validName } from "@/lib/validate";
 import { start } from "workflow/api";
 import { watchParcel } from "@/workflows/watch-parcel";
 import { clerkClient, currentUser } from "@clerk/nextjs/server";
@@ -242,7 +242,8 @@ export async function createLead(_prev: string | null, formData: FormData): Prom
   const handedOver = formData.get("handedOver") === "on";
 
   if (!validName(name)) return "Впишіть імʼя клієнта — лише літери, від 2 до 50.";
-  if (!phone) return "Впишіть телефон повністю: після +38 — десять цифр.";
+  // Точна причина: «бракує ще 3 цифри» чи «такого коду оператора немає»
+  if (!phone) return phoneProblem(field("phone")) ?? "Перевірте номер телефону.";
 
   const [row] = await getDb()
     .insert(leads)
