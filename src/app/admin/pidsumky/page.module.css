@@ -1,0 +1,89 @@
+/* Вкладки «Фінанси / Сайт» — один перемикач у рамці. Відкрита вкладка залита
+   лаймом, як «Нова заявка», щоб її не сплутати з кнопками періоду нижче */
+.tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+}
+
+.tab,
+.tabOn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: var(--r-pill);
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color .15s, background .15s;
+}
+
+.tab:hover {
+  background: rgb(var(--fg-rgb) / .05);
+  color: var(--text);
+}
+
+.tabOn {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Рядок смужки: назва · смужка · число */
+.bars {
+  display: grid;
+  gap: 12px;
+}
+
+.barRow {
+  display: grid;
+  grid-template-columns: minmax(110px, 160px) minmax(40px, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  font-size: 14.5px;
+}
+
+.barValue {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Велике число в панелі «Закрито без ремонту» */
+.figure {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.figureValue {
+  font-family: var(--font-unbounded), sans-serif;
+  font-size: clamp(26px, 3vw, 36px);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.emptyNote {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--text-3);
+}
+
+@media (max-width: 560px) {
+  .barRow {
+    grid-template-columns: 1fr auto;
+    gap: 6px 12px;
+  }
+
+  /* На телефоні смужка — окремим рядком під назвою */
+  .barRow > :nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}

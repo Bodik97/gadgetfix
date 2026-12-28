@@ -195,6 +195,16 @@ test("майстер (не власник): Каси й Статистики н�
   await expect(page).toHaveURL(/\/admin$/);
   await page.goto("/admin/onlain?tab=money");
   await expect(page.getByRole("link", { name: "Розрахунок" })).toHaveCount(0);
+
+  // Підсумки, статистика сайту й роботи на головній — лише власнику, і за прямою адресою теж
+  await expect(page.getByRole("link", { name: "Підсумки" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Роботи" })).toHaveCount(0);
+  for (const path of ["/admin/pidsumky", "/admin/statystyka", "/admin/roboty"]) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/admin$/);
+  }
+  // На огляді майстер не бачить грошей за тиждень
+  await expect(page.getByRole("heading", { name: /Тиждень/ })).toHaveCount(0);
 });
 
 test("прибирання: позиція прайсу запуску прибрана", async () => {

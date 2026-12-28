@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { getMoney, type Money } from "@/db/adminStats";
 import { getToday, type ActionRow } from "@/db/today";
 import { currentTeam } from "@/lib/admin";
+import { averageCheck, weekRanges } from "@/lib/pidsumky";
 import { orderLabel, STAGE_LABEL } from "@/lib/stage";
 import PushToggle from "./PushToggle";
 import { moveStage, remindPrice } from "./zayavky/actions";
@@ -16,6 +18,15 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
+const uah = (n: number) => `${n.toLocaleString("uk-UA")} ₴`;
+
+/** Гроші за останні 7 днів і 7 днів перед ними — лише для власника */
+async function getWeek(): Promise<{ now: Money; before: Money }> {
+  const { current, previous } = weekRanges(new Date());
+  const [now, before] = await Promise.all([getMoney(current.from), getMoney(previous.from, previous.to)]);
+  return { now, before };
+}
+
 const weekday = new Intl.DateTimeFormat("uk-UA", { weekday: "long", day: "2-digit", month: "2-digit", timeZone: "Europe/Kyiv" });
 
 /**
@@ -26,7 +37,8 @@ export default async function AdminOverview() {
   const team = await currentTeam();
   if (!team) redirect("/admin/vhid");
 
-  const { active, tiles, rows, more } = await getToday();
+  // Майстрові гроші не показуємо — і запитів за ними не робимо
+  const [{ active, tiles, rows, more }, week] = await Promise.all([getToday(), team.owner ? getWeek() : null]);
   const me = team.names[team.me] ?? "";
   const today = weekday.format(new Date());
 
@@ -57,6 +69,8 @@ export default async function AdminOverview() {
           <span>На паузі</span>
         </Link>
       </div>
+
+      {week && <Week now={week.now} before={week.before} />}
 
       <div className={styles.grid}>
         <section className={styles.actions} aria-labelledby="need-title">
@@ -120,6 +134,38 @@ export default async function AdminOverview() {
 
       {/* Сповіщення на цей телефон — без них сигнали видно, лише коли адмінка відкрита */}
       <PushToggle />
+    </section>
+  );
+}
+
+/** «Тиждень»: виручка, прибуток і середній чек проти попередніх 7 днів */
+function Week({ now, before }: { now: Money; before: Money }) {
+  const avgNow = averageCheck(now.revenue, now.jobs);
+  const avgBefore = averageCheck(before.revenue, before.jobs);
+  const cells = [
+    { label: "Виручка", value: uah(now.revenue), was: uah(before.revenue) },
+    { label: "Прибуток з робіт", value: uah(now.profit), was: uah(before.profit) },
+    {
+      label: "Середній чек",
+      value: avgNow === null ? "—" : uah(avgNow),
+      was: avgBefore === null ? "—" : uah(avgBefore),
+    },
+  ];
+
+  return (
+    <section aria-labelledby="week-title">
+      <h2 id="week-title" className={styles.h2}>
+        Тиждень · останні 7 днів
+      </h2>
+      <div className={styles.weekTiles}>
+        {cells.map((c) => (
+          <div key={c.label} className={styles.tile}>
+            <span>{c.label}</span>
+            <span className={styles.tileN}>{c.value}</span>
+            <span className={styles.muted}>минулого тижня — {c.was}</span>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
