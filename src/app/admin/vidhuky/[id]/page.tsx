@@ -6,7 +6,7 @@ import { getDb } from "@/db";
 import { reviews } from "@/db/schema";
 import { getLeadById } from "@/db/events";
 import { describeStatus } from "@/db/leads";
-import { isAdmin } from "@/lib/admin";
+import { isAdmin, isOwner } from "@/lib/admin";
 import { discountNote, discountState } from "../../ReviewList";
 import ReviewActions from "../../ReviewActions";
 import styles from "../../page.module.css";
@@ -132,7 +132,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
           </dd>
         </dl>
 
-        <ReviewActions id={r.id} published={r.published} discount={discountState(r)} showOpen={false} />
+        <ReviewActions id={r.id} published={r.published} discount={discountState(r)} showOpen={false} canDelete={await isOwner()} />
       </div>
     </section>
   );

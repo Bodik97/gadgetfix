@@ -734,6 +734,14 @@ describe("deleteReview", () => {
     await actions.deleteReview(form({ id: "r2" }));
     expect(fake.writes().map((q) => q.sql)).toEqual(['delete from "reviews" where "reviews"."id" = $1']);
   });
+
+  it("майстер (не власник) видалити не може — ні фото, ні відгук не стираються", async () => {
+    m.owner = false;
+    fake.onSelect(reviews, () => [{ imagePath: "reviews/abc" }]);
+    await actions.deleteReview(form({ id: "r1" }));
+    expect(m.deleted).toEqual([]);
+    expect(fake.writes()).toEqual([]);
+  });
 });
 
 describe("знижка 10% за відгук", () => {
@@ -849,6 +857,22 @@ describe("витрати й склад", () => {
     await actions.shiftPart(form({ id: "p1", delta: "-1.7" }));
     expect(fake.writes()[0].sql).toMatch(/greatest\(0, "parts"\."qty" \+ \$1\)/);
     expect(fake.writes()[0].params[0]).toBe(-1);
+  });
+
+  it("зсув залишку — не більше ніж на одиницю, хоч би що прийшло з форми", async () => {
+    await actions.shiftPart(form({ id: "p1", delta: "500" }));
+    await actions.shiftPart(form({ id: "p1", delta: "-40" }));
+    expect(fake.writes().map((q) => q.params[0])).toEqual([1, -1]);
+  });
+
+  it("позицію складу видаляє лише власник", async () => {
+    m.owner = false;
+    await actions.deletePart(form({ id: "p1" }));
+    expect(fake.writes()).toEqual([]);
+
+    m.owner = true;
+    await actions.deletePart(form({ id: "p1" }));
+    expect(fake.writes()[0].sql).toMatch(/^delete from "parts"/);
   });
 });
 

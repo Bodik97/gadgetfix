@@ -69,12 +69,15 @@ export default function ReviewActions({
   published,
   discount,
   showOpen = true,
+  canDelete,
 }: {
   id: string;
   published: boolean;
   discount: DiscountState;
   /** На сторінці самого відгуку «Відкрити» зайве */
   showOpen?: boolean;
+  /** Видаляє лише власник: майстрові кнопки немає */
+  canDelete: boolean;
 }) {
   const [armed, setArmed] = useState(false);
 
@@ -131,7 +134,7 @@ export default function ReviewActions({
       </div>
 
       {/* Два кроки замість вікна підтвердження — як у заявок */}
-      {armed ? (
+      {!canDelete ? null : armed ? (
         <span className={styles.confirm}>
           Видалити назовсім разом із фото?
           <form action={deleteReview}>

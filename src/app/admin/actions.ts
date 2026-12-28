@@ -448,6 +448,8 @@ export async function applyReviewDiscount(formData: FormData): Promise<void> {
 /** Видалити відгук назовсім */
 export async function deleteReview(formData: FormData): Promise<void> {
   if (!(await isAdmin())) redirect("/admin/vhid");
+  // Видаляє лише власник; майстер може сховати відгук, але не стерти
+  if (!(await isOwner())) return;
 
   const id = String(formData.get("id") ?? "");
   if (!id) return;
@@ -729,13 +731,16 @@ export async function shiftPart(formData: FormData): Promise<void> {
   const delta = Number(formData.get("delta"));
   if (!id || !Number.isFinite(delta) || delta === 0) return;
 
-  await shiftPartQty(id, Math.trunc(delta));
+  // Кнопки дають лише ±1; більше число з підробленої форми не має змінити склад
+  await shiftPartQty(id, Math.sign(Math.trunc(delta)));
 
   revalidatePath("/admin/sklad");
 }
 
 export async function deletePart(formData: FormData): Promise<void> {
   if (!(await isAdmin())) redirect("/admin/vhid");
+  // Видаляє лише власник: позицію зі складу прибирають разом з її історією в заявках
+  if (!(await isOwner())) return;
 
   const id = String(formData.get("id") ?? "");
   if (!id) return;

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getAllReviews } from "@/db/reviews";
-import { isAdmin } from "@/lib/admin";
+import { isAdmin, isOwner } from "@/lib/admin";
 import AddReview from "../AddReview";
 import ReviewList from "../ReviewList";
 import styles from "../page.module.css";
@@ -36,7 +36,7 @@ export default async function ReviewsPage() {
         <AddReview />
       </div>
 
-      <ReviewList reviews={reviews} />
+      <ReviewList reviews={reviews} owner={await isOwner()} />
     </section>
   );
 }

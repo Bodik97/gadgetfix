@@ -28,7 +28,7 @@ export function discountState(r: Review): DiscountState {
   return r.byMaster || !r.clerkUserId ? "none" : "available";
 }
 
-export default function ReviewList({ reviews }: { reviews: Review[] }) {
+export default function ReviewList({ reviews, owner }: { reviews: Review[]; owner: boolean }) {
   if (reviews.length === 0) {
     return <div className={styles.empty}>Відгуків ще немає.</div>;
   }
@@ -90,7 +90,7 @@ export default function ReviewList({ reviews }: { reviews: Review[] }) {
 
               {!r.byMaster && <p className={styles.hint}>{discountNote(r)}</p>}
 
-              <ReviewActions id={r.id} published={r.published} discount={discountState(r)} />
+              <ReviewActions id={r.id} published={r.published} discount={discountState(r)} canDelete={owner} />
             </div>
 
           </article>
