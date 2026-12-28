@@ -7,63 +7,36 @@ import { getDb } from "@/db";
 import { leads, partnerPrices, type PartnerPrice } from "@/db/schema";
 import { addEvent, getLeadById } from "@/db/events";
 import { currentAdmin } from "@/lib/admin";
-import { notifyClientStatus, offerPrice } from "@/lib/clientBot";
-import { nextAction, onlineWarranty, stageToStatus } from "@/lib/stage";
-import { pushStatusToClient } from "@/lib/statusPush";
+import { offerPrice } from "@/lib/clientBot";
+import { nextAction } from "@/lib/stage";
 import { isUuid, LIMITS, plainText, readExternalNo } from "@/lib/validate";
 import { parseBatch } from "@/lib/onlineBatch";
+import { nextStage, stepForward } from "./[id]/move";
 
 /**
  * Кнопка наступної дії на дошці: «Взяти собі», «Погодив», «Готово», «Віддати».
  *
  * Сервер сам вирішує, куди можна перейти (nextAction), — з форми беремо
  * лише id і бажаний етап. Не збігся (заявку вже рухнули з іншого телефона
- * або подвійний клік) — нічого не робимо.
+ * або подвійний клік) — нічого не робимо. Сам перехід — та сама логіка, що й
+ * у картці (stepForward): фото й підпис при прийомі, списання деталей зі складу.
+ * Чогось бракує — повертаємо пояснення, кнопка покаже його й посилання на заявку.
  */
-export async function moveStage(formData: FormData): Promise<void> {
+export async function moveStage(_prev: string | null, formData: FormData): Promise<string | null> {
   const me = await currentAdmin();
   if (!me) redirect("/admin/vhid");
 
   const id = String(formData.get("id") ?? "");
   const to = String(formData.get("to") ?? "");
   const lead = isUuid(id) ? await getLeadById(id) : undefined;
-  if (!lead) return;
+  if (!lead) return null;
 
   const action = nextAction(lead);
-  if (action?.kind !== "move" || action.to !== to) return;
+  if (action?.kind !== "move" || action.to !== to || nextStage(lead) !== to) return null;
 
-  const status = stageToStatus(action.to, null, lead.ttn);
-  const now = new Date();
-
-  // Умова на поточний етап — у самому UPDATE: з двох одночасних натискань спрацює одне
-  const moved = await getDb()
-    .update(leads)
-    .set({
-      stage: action.to,
-      status,
-      assignee: action.take && !lead.assignee ? me.email : lead.assignee,
-      issuedAt: action.to === "issued" ? now : lead.issuedAt,
-      // Віддали магазину — місяць гарантії, як дає магазин своїм клієнтам
-      ...(action.to === "issued" && lead.channel === "online" ? onlineWarranty(now) : {}),
-      updatedAt: now,
-    })
-    .where(and(eq(leads.id, id), eq(leads.stage, lead.stage)))
-    .returning({ id: leads.id });
-  if (moved.length === 0) return;
-
-  if (status !== lead.status) {
-    // Статус змінився — це подія й для клієнта
-    await addEvent(id, { status, stage: action.to, actor: me.email });
-    if (lead.channel === "own") {
-      await notifyClientStatus({ ...lead, status });
-      await pushStatusToClient(lead, status);
-    }
-  } else {
-    // Лише внутрішній крок — в історію адмінки
-    await addEvent(id, { stage: action.to, actor: me.email });
-  }
-
-  revalidatePath("/admin", "layout");
+  const problem = await stepForward(me, lead, formData, action.take === true);
+  if (!problem) revalidatePath("/admin", "layout");
+  return problem;
 }
 
 /** Зняти паузу — заявка повертається в роботу з того ж етапу */
