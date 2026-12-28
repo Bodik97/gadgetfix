@@ -33,9 +33,18 @@ jobs:
   e2e:
     needs: checks
     runs-on: ubuntu-latest
+    # Усі e2e пишуть в одну базу ci і ділять у ній лічильник входів — тож по одному.
+    # Поки один іде, наступний чекає. Якщо чекати вже стоїть інший, GitHub
+    # скасовує старіший у черзі: він стає «Cancelled» (сірий, не зелений) — його
+    # перезапускають вручну (Re-run jobs). Запуск, що вже йде, не переривається.
+    concurrency:
+      group: e2e-ci-db
+      cancel-in-progress: false
     timeout-minutes: 20
     env:
       DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
+      # Ендпоінт гілки Neon `ci`: лічильник входів чистимо лише в ній
+      E2E_DB_ENDPOINT: ep-divine-lake-auksfd1m
       NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.CI_CLERK_PUBLISHABLE_KEY }}
       CLERK_SECRET_KEY: ${{ secrets.CI_CLERK_SECRET_KEY }}
     steps:
@@ -59,6 +68,10 @@ jobs:
             echo "ADMIN_EMAIL_2=e2e-master+clerk_test@example.com"
             echo "ADMIN_NAME_2=Майстер"
           } >> "$GITHUB_ENV"
+      # Попередні запуски могли вичерпати ліміт входів (5 за 15 хв на пошту) — чистимо
+      # лише записи тестових акаунтів і лише в базі ci; інша база — запуск падає
+      - name: Лічильник входів e2e
+        run: npx tsx scripts/e2e-reset-login-limit.mts
       # Збірку робить сам Playwright (webServer у playwright.config.ts)
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v4
