@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useSignIn, useSignUp } from "@clerk/nextjs";
+import { useAuth, useSignIn, useSignUp } from "@clerk/nextjs";
 import FormError from "@/components/FormError";
 import { startsWithSignUp } from "./authStore";
 import styles from "./SignInForm.module.css";
@@ -50,6 +50,9 @@ type Props = {
 export default function SignInForm({ onDone, bare }: Props = {}) {
   const { signIn } = useSignIn();
   const { signUp } = useSignUp();
+  // Форма живе в ClerkProvider (вікно входу, /vhid), тож Clerk уже вантажиться;
+  // поки не завантажився, кнопки нічого б не надіслали й просто «зависли» б
+  const { isLoaded } = useAuth();
   const router = useRouter();
 
   const [step, setStep] = useState<Step>("credentials");
@@ -69,6 +72,14 @@ export default function SignInForm({ onDone, bare }: Props = {}) {
   const [agree, setAgree] = useState(false);
   // Код просили після правильного пароля (новий пристрій): тоді signIn скидати не можна
   const [afterPassword, setAfterPassword] = useState(false);
+  /** Clerk не завантажився за 10 с */
+  const [stuck, setStuck] = useState(false);
+
+  useEffect(() => {
+    if (isLoaded) return;
+    const timer = setTimeout(() => setStuck(true), 10_000);
+    return () => clearTimeout(timer);
+  }, [isLoaded]);
 
   const goToAccount = () => {
     onDone?.();
@@ -506,12 +517,12 @@ export default function SignInForm({ onDone, bare }: Props = {}) {
         )}
         {mode === "signup" && <FieldError id="v-agree" text={fieldErrors.agree} />}
 
-        <FormError>{error}</FormError>
+        <FormError>{error || (stuck && !isLoaded ? "Не вдалося завантажити вхід. Оновіть сторінку" : "")}</FormError>
 
         {/* Сюди Clerk монтує Smart CAPTCHA — без цього елемента він падає на invisible-варіант */}
         <div id="clerk-captcha" />
 
-        <button type="submit" className="btn btn-accent btn-lg" disabled={busy}>
+        <button type="submit" className="btn btn-accent btn-lg" disabled={busy || !isLoaded}>
           {busy ? (mode === "signup" ? "Створюємо…" : "Заходимо…") : mode === "signup" ? "Зареєструватись і отримати −5%" : "Увійти"}
         </button>
 
@@ -519,7 +530,7 @@ export default function SignInForm({ onDone, bare }: Props = {}) {
           <span>або</span>
         </div>
 
-        <button type="button" className={`btn btn-ghost btn-lg ${styles.google}`} onClick={signInWithGoogle} disabled={busy}>
+        <button type="button" className={`btn btn-ghost btn-lg ${styles.google}`} onClick={signInWithGoogle} disabled={busy || !isLoaded}>
           <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
             <path fill="#4285F4" d="M23 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.2a5.3 5.3 0 0 1-2.3 3.5v2.9h3.7c2.2-2 3.4-5 3.4-8.6z" />
             <path fill="#34A853" d="M12 23.5c3.1 0 5.7-1 7.6-2.8l-3.7-2.9c-1 .7-2.3 1.1-3.9 1.1-3 0-5.5-2-6.4-4.7H1.8v3A11.5 11.5 0 0 0 12 23.5z" />
@@ -531,7 +542,7 @@ export default function SignInForm({ onDone, bare }: Props = {}) {
 
         {mode === "signin" ? (
           <>
-            <button type="button" className={styles.linkBtn} onClick={sendLoginCode} disabled={busy}>
+            <button type="button" className={styles.linkBtn} onClick={sendLoginCode} disabled={busy || !isLoaded}>
               Забули пароль? Увійти кодом на пошту
             </button>
             {/* Google може створити акаунт і з цієї вкладки — тому згода й тут */}
