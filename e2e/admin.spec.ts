@@ -1,5 +1,6 @@
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { canSignIn, MASTER, OWNER, signInAdmin as signIn } from "./helpers/adminLogin";
+import { STRANGER_EMAIL } from "./helpers/loginLimit";
 
 /**
  * Нова адмінка від входу до видачі — справжній браузер, справжня збірка.
@@ -63,7 +64,7 @@ test("неправильний код — не пускає", async ({ page }) =
 
 test("пошта не майстра — коду не надсилаємо", async ({ page }) => {
   await page.goto("/admin/vhid");
-  await page.fill("#a-email", "chuzhyj+clerk_test@example.com");
+  await page.fill("#a-email", STRANGER_EMAIL);
   await page.click('button[type="submit"]');
   await expect(page.getByText(/Не вдалося надіслати код|Забагато спроб/)).toBeVisible();
   await expect(page.locator("#a-code")).toHaveCount(0);
