@@ -7,7 +7,8 @@ import { currentTeam } from "@/lib/admin";
 import { averageCheck, weekRanges } from "@/lib/pidsumky";
 import { orderLabel, STAGE_LABEL } from "@/lib/stage";
 import PushToggle from "./PushToggle";
-import { moveStage, remindPrice } from "./zayavky/actions";
+import { remindPrice } from "./zayavky/actions";
+import MoveButton from "./zayavky/MoveButton";
 import Hint from "./Hint";
 import styles from "./today.module.css";
 
@@ -209,13 +210,14 @@ function Row({ row }: { row: ActionRow }) {
     );
   } else if (kind === "take" || kind === "give") {
     button = (
-      <form action={moveStage}>
-        <input type="hidden" name="id" value={lead.id} />
-        <input type="hidden" name="to" value={kind === "give" ? "issued" : lead.channel === "online" ? "in_progress" : "diagnostics"} />
-        <button type="submit" className={main ? styles.btnMain : styles.btnSoft}>
-          {kind === "take" && lead.channel === "online" ? "Взяти" : ACTION_LABEL[kind]}
-        </button>
-      </form>
+      <MoveButton
+        id={lead.id}
+        to={kind === "give" ? "issued" : lead.channel === "online" ? "in_progress" : "diagnostics"}
+        label={kind === "take" && lead.channel === "online" ? "Взяти" : ACTION_LABEL[kind]}
+        href={href}
+        className={main ? styles.btnMain : styles.btnSoft}
+        errorClassName={styles.moveError}
+      />
     );
   } else {
     button = (

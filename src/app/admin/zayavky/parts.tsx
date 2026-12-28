@@ -2,7 +2,8 @@ import Link from "next/link";
 import type { Lead } from "@/db/schema";
 import type { Team } from "../LeadCard";
 import { isOverdue, nextAction, orderLabel } from "@/lib/stage";
-import { moveStage, resumeLead } from "./actions";
+import { resumeLead } from "./actions";
+import MoveButton from "./MoveButton";
 import styles from "./board.module.css";
 
 /** Спільне для дошки й списку: точка, термін, хто робить, кнопка дії */
@@ -88,10 +89,23 @@ export function ActionButton({ lead }: { lead: Lead }) {
     );
   }
 
+  if (action.kind === "move") {
+    return (
+      <MoveButton
+        id={lead.id}
+        to={action.to}
+        label={action.label}
+        ariaLabel={`${action.label}: ${orderLabel(lead)}`}
+        href={orderHref(lead)}
+        className={cls}
+        errorClassName={styles.intakeError}
+      />
+    );
+  }
+
   return (
-    <form action={action.kind === "resume" ? resumeLead : moveStage}>
+    <form action={resumeLead}>
       <input type="hidden" name="id" value={lead.id} />
-      {action.kind === "move" && <input type="hidden" name="to" value={action.to} />}
       <button type="submit" className={cls} aria-label={`${action.label}: ${orderLabel(lead)}`}>
         {action.label}
       </button>

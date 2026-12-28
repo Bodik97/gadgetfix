@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getTableColumns } from "drizzle-orm";
 import { fake } from "./helpers/fakeDb";
-import { leads, partnerPrices } from "@/db/schema";
+import { leadItems, leadPhotos, leads, leadSignatures, partnerPrices } from "@/db/schema";
 
 /**
  * Кнопки на дошці «Заявки». Переходи вирішує сервер: з форми приходять лише
@@ -63,6 +64,17 @@ const BASE = {
   updatedAt: new Date("2026-11-10T10:00:00Z"),
 };
 
+/** Повний рядок заявки, як його віддає update … returning() справжньої бази */
+const fullRow = (over: Record<string, unknown> = {}) => {
+  const row: Record<string, unknown> = { ...BASE, ...over };
+  return Object.fromEntries(
+    Object.entries(getTableColumns(leads)).map(([key, col]) => [
+      key,
+      key in row ? row[key] : col.columnType === "PgArray" ? [] : null,
+    ]),
+  );
+};
+
 const updates = () => fake.writes().filter((q) => q.sql.startsWith('update "leads"'));
 const events = () => fake.writes().filter((q) => q.sql.startsWith('insert into "lead_events"'));
 
@@ -71,19 +83,22 @@ beforeEach(() => {
   m.admin = true;
   m.told = [];
   m.pushed = [];
-  fake.onUpdate(leads, () => [{ id: BASE.id }]);
+  // update … returning() віддає весь рядок заявки — як справжня база
+  fake.onUpdate(leads, () => [fullRow()]);
 });
 
 describe("moveStage", () => {
   it("без входу — на сторінку входу, база не чіпається", async () => {
     m.admin = false;
-    await expect(moveStage(form({ id: BASE.id, to: "in_progress" }))).rejects.toThrow("REDIRECT:/admin/vhid");
+    await expect(moveStage(null, form({ id: BASE.id, to: "in_progress" }))).rejects.toThrow("REDIRECT:/admin/vhid");
     expect(fake.writes()).toEqual([]);
   });
 
   it("«Погодив»: у роботу, клієнт дізнається (статус змінився)", async () => {
+    fake.reset(); // свій рядок після update замість загального з beforeEach
     fake.onSelect(leads, () => [BASE]);
-    await moveStage(form({ id: BASE.id, to: "in_progress" }));
+    fake.onUpdate(leads, () => [fullRow({ stage: "in_progress", status: "in_progress" })]);
+    await moveStage(null, form({ id: BASE.id, to: "in_progress" }));
     expect(updates()).toHaveLength(1);
     expect(updates()[0].params).toEqual(expect.arrayContaining(["in_progress"]));
     expect(m.told).toEqual(["in_progress"]);
@@ -94,14 +109,16 @@ describe("moveStage", () => {
   it("перехід, якого немає в наступній дії, нічого не робить", async () => {
     fake.onSelect(leads, () => [BASE]);
     // З «Погодження» стрибнути одразу у «Видано» не можна
-    await moveStage(form({ id: BASE.id, to: "issued" }));
+    await moveStage(null, form({ id: BASE.id, to: "issued" }));
     expect(fake.writes()).toEqual([]);
     expect(m.told).toEqual([]);
   });
 
   it("«Взяти собі» з нової: діагностика, майстер призначений, клієнту нічого (статус той самий)", async () => {
     fake.onSelect(leads, () => [{ ...BASE, stage: "new" }]);
-    await moveStage(form({ id: BASE.id, to: "diagnostics" }));
+    fake.onSelect(leadPhotos, () => [{ n: 2 }]);
+    fake.onSelect(leadSignatures, () => [{ n: 1 }]);
+    expect(await moveStage(null, form({ id: BASE.id, to: "diagnostics" }))).toBeNull();
     expect(updates()[0].params).toEqual(expect.arrayContaining(["diagnostics", "b@x.ua"]));
     expect(m.told).toEqual([]);
     // Подія лише для адмінки: з етапом, без статусу
@@ -110,7 +127,7 @@ describe("moveStage", () => {
 
   it("«Онлайн» → «Віддати»: заявка видана, клієнту магазину не пишемо", async () => {
     fake.onSelect(leads, () => [{ ...BASE, channel: "online", stage: "ready", status: "ready", onlineNo: 5 }]);
-    await moveStage(form({ id: BASE.id, to: "issued" }));
+    await moveStage(null, form({ id: BASE.id, to: "issued" }));
     expect(updates()[0].params).toEqual(expect.arrayContaining(["issued", "done", 30]));
     // Гарантія магазину — місяць від сьогодні
     const until = updates()[0].params.find((v) => typeof v === "string" && /^\d{4}-/.test(v) && v > new Date(Date.now() + 29 * 864e5).toISOString());
@@ -123,9 +140,67 @@ describe("moveStage", () => {
     fake.reset();
     fake.onUpdate(leads, () => []);
     fake.onSelect(leads, () => [BASE]);
-    await moveStage(form({ id: BASE.id, to: "in_progress" }));
+    await moveStage(null, form({ id: BASE.id, to: "in_progress" }));
     expect(events()).toEqual([]);
     expect(m.told).toEqual([]);
+  });
+});
+
+describe("дошка = картка: ті самі перевірки й списання", () => {
+  const PART = "33333333-3333-3333-3333-333333333333";
+  const ITEM = "44444444-4444-4444-4444-444444444444";
+  const partUpdates = () => fake.writes().filter((q) => q.sql.startsWith('update "parts"'));
+
+  it("«Взяти собі» без фото й підпису — пояснення, заявка не рухається", async () => {
+    fake.onSelect(leads, () => [{ ...BASE, stage: "new" }]);
+    fake.onSelect(leadPhotos, () => [{ n: 0 }]);
+    fake.onSelect(leadSignatures, () => [{ n: 0 }]);
+    expect(await moveStage(null, form({ id: BASE.id, to: "diagnostics" }))).toBe("Додайте хоча б одне фото й підпис клієнта");
+    expect(fake.writes()).toEqual([]);
+  });
+
+  it("«Взяти собі»: є фото, нема підпису — так і кажемо", async () => {
+    fake.onSelect(leads, () => [{ ...BASE, stage: "new" }]);
+    fake.onSelect(leadPhotos, () => [{ n: 1 }]);
+    fake.onSelect(leadSignatures, () => [{ n: 0 }]);
+    expect(await moveStage(null, form({ id: BASE.id, to: "diagnostics" }))).toMatch(/підпис клієнта при прийомі/);
+    expect(fake.writes()).toEqual([]);
+  });
+
+  it("«Онлайн» «Взяти»: фото й підпис не потрібні, як і в картці", async () => {
+    fake.onSelect(leads, () => [{ ...BASE, channel: "online", stage: "new", onlineNo: 7 }]);
+    expect(await moveStage(null, form({ id: BASE.id, to: "in_progress" }))).toBeNull();
+    expect(updates()[0].params).toEqual(expect.arrayContaining(["in_progress"]));
+  });
+
+  it("«Погодив» списує деталь зі складу — рівно одну", async () => {
+    fake.reset(); // свій рядок після update замість загального з beforeEach
+    fake.onSelect(leads, () => [BASE]);
+    fake.onUpdate(leads, () => [fullRow({ stage: "in_progress", status: "in_progress" })]);
+    fake.onSelect(leadItems, () => [{ id: ITEM, leadId: BASE.id, partId: PART, writtenOffAt: null }]);
+    fake.onUpdate(leadItems, () => [{ id: ITEM }]);
+    expect(await moveStage(null, form({ id: BASE.id, to: "in_progress" }))).toBeNull();
+    expect(partUpdates()).toHaveLength(1);
+    expect(partUpdates()[0].sql).toMatch(/greatest\(0, "parts"\."qty" - 1\)/);
+    expect(partUpdates()[0].params).toEqual(expect.arrayContaining([PART]));
+  });
+
+  it("повторне «Погодив» (заявка вже в роботі) — склад не чіпаємо вдруге", async () => {
+    fake.onSelect(leads, () => [{ ...BASE, stage: "in_progress", status: "in_progress" }]);
+    fake.onSelect(leadItems, () => [{ id: ITEM, leadId: BASE.id, partId: PART, writtenOffAt: null }]);
+    expect(await moveStage(null, form({ id: BASE.id, to: "in_progress" }))).toBeNull();
+    expect(fake.writes()).toEqual([]);
+  });
+
+  it("два натискання одночасно: рядок уже списаний іншим — полицю не зменшуємо", async () => {
+    fake.reset(); // свій рядок після update замість загального з beforeEach
+    fake.onSelect(leads, () => [BASE]);
+    fake.onUpdate(leads, () => [fullRow({ stage: "in_progress", status: "in_progress" })]);
+    fake.onSelect(leadItems, () => [{ id: ITEM, leadId: BASE.id, partId: PART, writtenOffAt: null }]);
+    // Умова written_off_at is null не спрацювала — рядок списав інший запит
+    fake.onUpdate(leadItems, () => []);
+    await moveStage(null, form({ id: BASE.id, to: "in_progress" }));
+    expect(partUpdates()).toEqual([]);
   });
 });
 
