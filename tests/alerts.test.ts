@@ -45,6 +45,17 @@ describe("reportError", () => {
     expect(m.sent).toEqual([]);
   });
 
+  it("чужий номер server action (боти-сканери) — мовчимо", async () => {
+    await reportError(
+      new Error(
+        "Failed to find Server Action. This request might be from an older or newer deployment.\nRead more: https://nextjs.org/docs/messages/failed-to-find-server-action",
+      ),
+      { path: "/index", method: "POST" },
+      { routePath: "/page", routeType: "render" },
+    );
+    expect(m.sent).toEqual([]);
+  });
+
   it("та сама помилка — раз на 10 хвилин; інша — одразу", async () => {
     const t = Date.UTC(2026, 9, 4, 10, 0);
     await reportError(new Error("boom"), req, ctx, t);
