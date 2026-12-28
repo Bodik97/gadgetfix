@@ -31,8 +31,8 @@ function pointWhere(point: Point): SQL | undefined {
   }
 }
 
-/** Активна = ще не віддана і не відмова */
-const active = and(ne(leads.stage, "issued"), or(isNull(leads.flag), ne(leads.flag, "refused")));
+/** Активна = ще не віддана і не відмова. Так само рахують «Хто чим зайнятий» в «Огляді» й «Підсумки» */
+export const active = and(ne(leads.stage, "issued"), or(isNull(leads.flag), ne(leads.flag, "refused")));
 
 /**
  * Пошук: №1092, О-218, М-4486, імʼя, телефон, модель, поломка.

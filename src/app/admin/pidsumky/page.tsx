@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getLeadsBySource, getMoney, getOutstanding, getRefusals, getWorkload } from "@/db/adminStats";
 import { categoryLabel, getExpenses, getExpenseTotal } from "@/db/expenses";
 import { currentTeam, isAdmin, isOwner } from "@/lib/admin";
-import { averageCheck, percent, SOURCE_LABEL, sumByCategory, toBars, workloadRows, type Bar } from "@/lib/pidsumky";
+import { averageCheck, averageNote, ofLeads, percent, SOURCE_LABEL, sumByCategory, toBars, workloadRows, type Bar } from "@/lib/pidsumky";
 import PeriodFilter from "../groshi/PeriodFilter";
 import { resolveRange } from "../groshi/period";
 import Tabs from "./Tabs";
@@ -108,9 +108,7 @@ export default async function SummaryPage({
         <div className={money.bigItem}>
           <span className={money.bigLabel}>Середній чек</span>
           <span className={money.bigValue}>{average === null ? "—" : uah(average)}</span>
-          <span className={money.sub}>
-            {chosen.jobs > 0 ? `з ${num(chosen.jobs)} оплачених робіт` : "оплачених робіт ще немає"}
-          </span>
+          <span className={money.sub}>{averageNote(chosen.revenue, chosen.jobs)}</span>
         </div>
         <div className={money.bigItem}>
           <span className={money.bigLabel}>Борг клієнтів · зараз</span>
@@ -155,7 +153,7 @@ export default async function SummaryPage({
               <div className={styles.figure}>
                 <span className={styles.figureValue}>{num(refusals.refused)}</span>
                 <span className={panels.muted}>
-                  з {num(refusals.created)} заявок · {refusedShare}%
+                  {ofLeads(refusals.created)} · {refusedShare}%
                 </span>
               </div>
               <p className={panels.note}>

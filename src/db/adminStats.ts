@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { ARCHIVED } from "@/data/leadStatus";
+import { active } from "./board";
 import { getDb } from "./index";
 export { monthStart } from "@/lib/month";
 import { leadEvents, leads, type Lead, type LeadEvent } from "./schema";
@@ -163,27 +164,26 @@ export async function getRefusals(from: Date, to?: Date): Promise<{ created: num
 export type Workload = { assignee: string | null; inWork: number; issued: number; issuedSum: number };
 
 /**
- * Хто скільки тягне: що зараз на етапі «у роботі» (без відмов) і що видано
- * за проміжок, із сумою цін виданого. Обидва канали — заявки «Онлайн» теж
- * робота майстра.
+ * Хто скільки тягне: що зараз на руках (усі невидані заявки без відмови — від
+ * нової до готової, і на паузі теж, як у «Хто чим зайнятий» в «Огляді») і що
+ * видано за проміжок, із сумою цін виданого. Обидва канали — заявки «Онлайн»
+ * теж робота майстра.
  *
  * «Видано» — як у розрахунку з «Онлайн»: заявка й зараз на етапі «видано» і
  * без відмови. Однієї дати видачі мало: вона лишається, коли заявку повернули
  * на попередній етап, і ставиться відмові, яку віддали без ремонту.
  */
 export async function getWorkload(from: Date, to?: Date): Promise<Workload[]> {
-  const notRefused = or(isNull(leads.flag), ne(leads.flag, "refused"));
-  const working = and(eq(leads.stage, "in_progress"), notRefused);
-  const issued = and(eq(leads.stage, "issued"), notRefused, within(leads.issuedAt, from, to));
+  const issued = and(eq(leads.stage, "issued"), or(isNull(leads.flag), ne(leads.flag, "refused")), within(leads.issuedAt, from, to));
 
   return getDb()
     .select({
       assignee: leads.assignee,
-      inWork: sql<number>`(count(*) filter (where ${working}))::int`,
+      inWork: sql<number>`(count(*) filter (where ${active}))::int`,
       issued: sql<number>`(count(*) filter (where ${issued}))::int`,
       issuedSum: sql<number>`coalesce(sum(${leads.price}) filter (where ${issued}), 0)::int`,
     })
     .from(leads)
-    .where(or(working, issued))
+    .where(or(active, issued))
     .groupBy(leads.assignee);
 }
