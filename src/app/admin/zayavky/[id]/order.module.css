@@ -403,6 +403,7 @@ textarea.input {
 
 .item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
@@ -890,4 +891,20 @@ textarea.input {
   padding: 8px 10px;
   border-radius: 14px;
   background: rgba(214, 158, 28, .08);
+}
+
+/* Рядок «яка деталь / постачальник / хто виконав» під позицією заявки */
+.itemMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1 1 100%;
+  order: 5;
+}
+
+.itemMeta .input {
+  flex: 1 1 140px;
+  width: auto;
+  min-height: 36px;
+  font-size: 13px;
 }
