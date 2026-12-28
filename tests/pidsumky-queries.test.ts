@@ -84,16 +84,18 @@ describe("getRefusals — створені заявки й відмови сер
 
 describe("getWorkload — у роботі й видано за майстром", () => {
   const notRefused = `("flag" is null or "flag" <> $N)`;
-  const working = `("stage" = $N and ${notRefused})`;
+  // Як «Хто чим зайнятий» в «Огляді»: усе невидане й без відмови — нова, готова, на паузі
+  const working = `("stage" <> $N and ${notRefused})`;
 
-  it("«у роботі» — етап in_progress без відмови, незалежно від дат", async () => {
+  it("«у роботі» — усі невидані заявки без відмови, незалежно від етапу й дат", async () => {
     fake.onSelect(leads, () => []);
     await getWorkload(NOV, DEC);
 
     const { sql, params } = fake.queries[0];
     const text = shape(sql);
     expect(text).toContain(`count(*) filter (where ${working})`);
-    expect(params).toContain("in_progress");
+    expect(params).not.toContain("in_progress");
+    expect(params).toContain("issued");
     expect(params).toContain("refused");
   });
 

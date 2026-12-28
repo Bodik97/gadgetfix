@@ -1,4 +1,5 @@
 import type { Lead } from "@/db/schema";
+import { plural } from "@/components/account/plural";
 import { kyivDay, kyivDayStart } from "./month";
 
 /**
@@ -19,6 +20,21 @@ export const SOURCE_LABEL: Record<Lead["source"], string> = {
 /** Середній чек у гривнях; null, коли оплачених робіт не було — ділити нема на що */
 export function averageCheck(revenue: number, jobs: number): number | null {
   return jobs > 0 ? Math.round(revenue / jobs) : null;
+}
+
+/**
+ * Підпис під середнім чеком. Виручка без жодної завершеної оплати можлива
+ * лише з передоплат: getMoney рахує завдаток у день, коли його внесли, а
+ * роботу — лише в день повної оплати.
+ */
+export function averageNote(revenue: number, jobs: number): string {
+  if (jobs > 0) return `з ${jobs} ${plural(jobs, "оплаченої роботи", "оплачених робіт", "оплачених робіт")}`;
+  return revenue > 0 ? "поки лише передоплати" : "оплачених робіт ще немає";
+}
+
+/** «з 1 заявки», «з 2 заявок», «з 21 заявки» */
+export function ofLeads(n: number): string {
+  return `з ${n} ${plural(n, "заявки", "заявок", "заявок")}`;
 }
 
 /** Частка у відсотках, округлена; null, коли ціле — нуль */

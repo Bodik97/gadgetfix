@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { averageCheck, percent, SOURCE_LABEL, sumByCategory, toBars, weekRanges, workloadRows } from "@/lib/pidsumky";
+import { averageCheck, averageNote, ofLeads, percent, SOURCE_LABEL, sumByCategory, toBars, weekRanges, workloadRows } from "@/lib/pidsumky";
 
 describe("averageCheck", () => {
   it("виручка ділиться на кількість робіт і округлюється", () => {
@@ -136,5 +136,29 @@ describe("weekRanges", () => {
     // 2 квітня 2026, Київ уже UTC+3; тиждень починається 27 березня (ще UTC+2)
     const { current } = weekRanges(new Date("2026-04-02T09:00:00Z"));
     expect(current.from.toISOString()).toBe("2026-03-26T22:00:00.000Z");
+  });
+});
+
+describe("підписи з відмінюванням", () => {
+  it("середній чек: з 1 оплаченої роботи, з 2 і з 5 оплачених робіт", () => {
+    expect(averageNote(1500, 1)).toBe("з 1 оплаченої роботи");
+    expect(averageNote(3000, 2)).toBe("з 2 оплачених робіт");
+    expect(averageNote(9000, 5)).toBe("з 5 оплачених робіт");
+    expect(averageNote(9000, 21)).toBe("з 21 оплаченої роботи");
+  });
+
+  it("гроші є, а завершених оплат немає — це лише передоплати", () => {
+    expect(averageNote(500, 0)).toBe("поки лише передоплати");
+  });
+
+  it("ні грошей, ні оплат", () => {
+    expect(averageNote(0, 0)).toBe("оплачених робіт ще немає");
+  });
+
+  it("з 1 заявки, з 2 заявок, з 5 заявок, з 21 заявки", () => {
+    expect(ofLeads(1)).toBe("з 1 заявки");
+    expect(ofLeads(2)).toBe("з 2 заявок");
+    expect(ofLeads(5)).toBe("з 5 заявок");
+    expect(ofLeads(21)).toBe("з 21 заявки");
   });
 });

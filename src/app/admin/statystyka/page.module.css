@@ -86,6 +86,19 @@
   color: var(--text-3);
 }
 
+/* Заголовки числових колонок — з тим самим відступом, що й числа під ними,
+   інакше «КліківЛюдей» злипаються в одне слово */
+.table thead th + th {
+  padding-left: 16px;
+}
+
+@media (max-width: 560px) {
+  .table td,
+  .table thead th + th {
+    padding-left: 12px;
+  }
+}
+
 .muted {
   color: var(--text-3);
 }

@@ -142,13 +142,15 @@ export default async function AdminOverview() {
 function Week({ now, before }: { now: Money; before: Money }) {
   const avgNow = averageCheck(now.revenue, now.jobs);
   const avgBefore = averageCheck(before.revenue, before.jobs);
+  // Минулого тижня грошей не рухалось — «0 ₴» читалося б як провал, а це просто порожньо
+  const quiet = before.revenue === 0 && before.cost === 0 && before.jobs === 0;
   const cells = [
-    { label: "Виручка", value: uah(now.revenue), was: uah(before.revenue) },
-    { label: "Прибуток з робіт", value: uah(now.profit), was: uah(before.profit) },
+    { label: "Виручка", value: uah(now.revenue), was: quiet ? null : uah(before.revenue) },
+    { label: "Прибуток з робіт", value: uah(now.profit), was: quiet ? null : uah(before.profit) },
     {
       label: "Середній чек",
       value: avgNow === null ? "—" : uah(avgNow),
-      was: avgBefore === null ? "—" : uah(avgBefore),
+      was: avgBefore === null ? null : uah(avgBefore),
     },
   ];
 
@@ -162,7 +164,7 @@ function Week({ now, before }: { now: Money; before: Money }) {
           <div key={c.label} className={styles.tile}>
             <span>{c.label}</span>
             <span className={styles.tileN}>{c.value}</span>
-            <span className={styles.muted}>минулого тижня — {c.was}</span>
+            <span className={styles.muted}>{c.was === null ? "минулого тижня даних немає" : `минулого тижня — ${c.was}`}</span>
           </div>
         ))}
       </div>
