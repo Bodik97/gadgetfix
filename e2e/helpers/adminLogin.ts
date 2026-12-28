@@ -1,4 +1,4 @@
-import { setupClerkTestingToken } from "@clerk/testing/playwright";
+import { clerk, setupClerkTestingToken } from "@clerk/testing/playwright";
 import type { Page } from "@playwright/test";
 
 export type AdminAccount = { email: string };
@@ -20,6 +20,8 @@ export async function signInAdmin(page: Page, who: AdminAccount, code = TEST_COD
   await setupClerkTestingToken({ page });
   await page.goto("/admin/vhid");
   await page.fill("#a-email", who.email);
+  // Інакше тест натискає раніше, ніж Clerk завантажився, і код не йде
+  await clerk.loaded({ page });
   await page.click('button[type="submit"]');
   await page.fill("#a-code", code);
   await page.click('button[type="submit"]');
