@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { leadEvents, leadItems, leadPhotos, leadSignatures } from "@/db/schema";
+import { leadEvents, leadItems, leadMeasurements, leadPhotos, leadPromises, leadSignatures } from "@/db/schema";
 import { getLeadById } from "@/db/events";
 import { getOrderCounts, phoneKey } from "@/db/clients";
 import { unreadByLead } from "@/db/messages";
 import { getParts } from "@/db/parts";
-import { currentTeam } from "@/lib/admin";
+import { adminDirectory, currentTeam } from "@/lib/admin";
 import { clientBotReady, linkedLeads } from "@/lib/clientBot";
 import { statusToStage } from "@/lib/stage";
 import OrderScreen, { type HistoryRow } from "./OrderScreen";
@@ -35,7 +35,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   if (!lead) notFound();
 
   const db = getDb();
-  const [items, photos, signatures, events, unread, counts, stock, withBot] = await Promise.all([
+  const [items, photos, signatures, events, unread, counts, stock, withBot, measurements, promises] = await Promise.all([
     db.select().from(leadItems).where(eq(leadItems.leadId, id)).orderBy(asc(leadItems.createdAt)),
     db.select({ id: leadPhotos.id, slot: leadPhotos.slot }).from(leadPhotos).where(eq(leadPhotos.leadId, id)).orderBy(asc(leadPhotos.createdAt)),
     db.select({ kind: leadSignatures.kind }).from(leadSignatures).where(eq(leadSignatures.leadId, id)),
@@ -44,6 +44,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
     getOrderCounts([lead.phone]),
     getParts(),
     linkedLeads([lead]),
+    db.select().from(leadMeasurements).where(eq(leadMeasurements.leadId, id)),
+    db.select().from(leadPromises).where(eq(leadPromises.leadId, id)).orderBy(asc(leadPromises.createdAt)),
   ]);
 
   // Коли заявка вперше стала на кожен етап: з нової історії (stage) або,
@@ -67,6 +69,10 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
     <OrderScreen
       lead={lead}
       items={items}
+      measurements={measurements}
+      promises={promises}
+      team={adminDirectory()}
+      names={team.names}
       photos={photos}
       signed={{
         intake: signatures.some((s) => s.kind === "intake"),
