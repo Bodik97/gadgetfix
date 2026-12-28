@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getWorks } from "@/db/works";
-import { isAdmin } from "@/lib/admin";
+import { isAdmin, isOwner } from "@/lib/admin";
 import AddWork from "../AddWork";
 import { deleteWork } from "../actions";
 import styles from "../page.module.css";
@@ -15,6 +15,8 @@ export const dynamic = "force-dynamic";
 
 export default async function WorksPage() {
   if (!(await isAdmin())) redirect("/admin/vhid");
+  // Роботи на головній веде власник; майстрові сторінка недоступна й за прямою адресою
+  if (!(await isOwner())) redirect("/admin");
 
   const works = await getWorks();
 

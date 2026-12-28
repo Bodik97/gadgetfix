@@ -1,9 +1,10 @@
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { ARCHIVED } from "@/data/leadStatus";
+import { active } from "./board";
 import { getDb } from "./index";
 export { monthStart } from "@/lib/month";
-import { leadEvents, leads, type LeadEvent } from "./schema";
+import { leadEvents, leads, type Lead, type LeadEvent } from "./schema";
 
 /** Лічильники в шапці адмінки — рахуються по всій базі, не по сторінці */
 export type Counters = {
@@ -129,4 +130,60 @@ export async function getPaidLeads(from: Date, to?: Date) {
     .from(leads)
     .where(where)
     .orderBy(desc(leads.paidAt));
+}
+
+/**
+ * Скільки своїх заявок прийшло за проміжок, за каналом на сайті. Магазин
+ * «Онлайн» не рахуємо: його заявки приходять не з сайту.
+ */
+export async function getLeadsBySource(from: Date, to?: Date): Promise<{ source: Lead["source"]; leads: number }[]> {
+  return getDb()
+    .select({ source: leads.source, leads: count() })
+    .from(leads)
+    .where(and(eq(leads.channel, "own"), within(leads.createdAt, from, to)))
+    .groupBy(leads.source);
+}
+
+/**
+ * Свої заявки за проміжок (за датою створення) і скільки з них закрили без
+ * ремонту: відмова в старому статусі або позначка «відмова» на новій дошці.
+ * Дати відмови в базі немає, тому обидва числа — про заявки, створені в цей проміжок.
+ */
+export async function getRefusals(from: Date, to?: Date): Promise<{ created: number; refused: number }> {
+  const [row] = await getDb()
+    .select({
+      created: count(),
+      refused: sql<number>`(count(*) filter (where ${leads.status} = 'rejected' or ${leads.flag} = 'refused'))::int`,
+    })
+    .from(leads)
+    .where(and(eq(leads.channel, "own"), within(leads.createdAt, from, to)));
+
+  return row;
+}
+
+export type Workload = { assignee: string | null; inWork: number; issued: number; issuedSum: number };
+
+/**
+ * Хто скільки тягне: що зараз на руках (усі невидані заявки без відмови — від
+ * нової до готової, і на паузі теж, як у «Хто чим зайнятий» в «Огляді») і що
+ * видано за проміжок, із сумою цін виданого. Обидва канали — заявки «Онлайн»
+ * теж робота майстра.
+ *
+ * «Видано» — як у розрахунку з «Онлайн»: заявка й зараз на етапі «видано» і
+ * без відмови. Однієї дати видачі мало: вона лишається, коли заявку повернули
+ * на попередній етап, і ставиться відмові, яку віддали без ремонту.
+ */
+export async function getWorkload(from: Date, to?: Date): Promise<Workload[]> {
+  const issued = and(eq(leads.stage, "issued"), or(isNull(leads.flag), ne(leads.flag, "refused")), within(leads.issuedAt, from, to));
+
+  return getDb()
+    .select({
+      assignee: leads.assignee,
+      inWork: sql<number>`(count(*) filter (where ${active}))::int`,
+      issued: sql<number>`(count(*) filter (where ${issued}))::int`,
+      issuedSum: sql<number>`coalesce(sum(${leads.price}) filter (where ${issued}), 0)::int`,
+    })
+    .from(leads)
+    .where(or(active, issued))
+    .groupBy(leads.assignee);
 }

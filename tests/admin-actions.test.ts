@@ -813,6 +813,16 @@ describe("результати робіт", () => {
     expect(m.deleted).toEqual(["works/b", "works/a"]);
     expect(fake.writes().map((q) => q.sql)).toEqual(['delete from "works" where "works"."id" = $1']);
   });
+
+  it("майстер (не власник) роботи не додає й не видаляє", async () => {
+    m.owner = false;
+    expect(await actions.addWork(form({ ...GOOD, before: photo(), after: photo() }))).toMatch(/власник/);
+    fake.onSelect(works, () => [{ id: "w1", beforePath: "works/b", afterPath: "works/a" }]);
+    await actions.deleteWork(form({ id: "w1" }));
+    expect(m.uploaded).toEqual([]);
+    expect(m.deleted).toEqual([]);
+    expect(fake.writes()).toEqual([]);
+  });
 });
 
 describe("витрати й склад", () => {

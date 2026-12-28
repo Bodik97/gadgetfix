@@ -613,6 +613,8 @@ export async function addReview(formData: FormData): Promise<string | null> {
 /** Результат роботи для головної: фото до і після та короткий опис */
 export async function addWork(formData: FormData): Promise<string | null> {
   if (!(await isAdmin())) redirect("/admin/vhid");
+  // Роботи на головній веде власник
+  if (!(await isOwner())) return "Роботи на сайті веде власник.";
 
   const device = String(formData.get("device") ?? "").trim().slice(0, 60);
   const text = String(formData.get("text") ?? "").trim().slice(0, 300);
@@ -638,6 +640,8 @@ export async function addWork(formData: FormData): Promise<string | null> {
 /** Прибрати роботу з сайту разом із фото */
 export async function deleteWork(formData: FormData): Promise<void> {
   if (!(await isAdmin())) redirect("/admin/vhid");
+  // Видаляє лише власник
+  if (!(await isOwner())) return;
 
   const id = String(formData.get("id") ?? "");
   if (!id) return;

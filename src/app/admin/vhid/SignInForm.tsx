@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth, useClerk, useSignIn } from "@clerk/nextjs";
 import FormError from "@/components/FormError";
@@ -13,7 +13,7 @@ import styles from "./page.module.css";
  */
 export default function SignInForm() {
   const { signIn } = useSignIn();
-  const { isSignedIn } = useAuth();
+  const { isSignedIn, isLoaded } = useAuth();
   const { signOut } = useClerk();
   const router = useRouter();
 
@@ -23,6 +23,14 @@ export default function SignInForm() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  /** Clerk не завантажився за 10 с — без нього код не надіслати */
+  const [stuck, setStuck] = useState(false);
+
+  useEffect(() => {
+    if (isLoaded) return;
+    const timer = setTimeout(() => setStuck(true), 10_000);
+    return () => clearTimeout(timer);
+  }, [isLoaded]);
 
   const sendCode = async () => {
     const problem = await prepareAdminSignIn(email);
@@ -161,9 +169,10 @@ export default function SignInForm() {
         />
       </div>
 
-      <FormError>{error}</FormError>
+      <FormError>{error || (stuck && !isLoaded ? "Не вдалося завантажити вхід. Оновіть сторінку" : "")}</FormError>
 
-      <button type="submit" className="btn btn-accent btn-lg" disabled={busy}>
+      {/* Поки Clerk не готовий, натискання нічого б не надіслало — кнопка просто «зависла» б */}
+      <button type="submit" className="btn btn-accent btn-lg" disabled={busy || !isLoaded}>
         {busy ? "Надсилаємо…" : "Надіслати код"}
       </button>
     </form>

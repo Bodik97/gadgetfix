@@ -109,3 +109,18 @@ describe("getCounters — «чекають відправки»", () => {
     expect(ship.params).toEqual(expect.arrayContaining(["done", "rejected"]));
   });
 });
+
+describe("getWorkload — хто скільки видав", () => {
+  it("видано — лише на етапі «видано», без відмови й з датою видачі в проміжку", async () => {
+    const { getWorkload } = await import("@/db/adminStats");
+    fake.onSelect(leads, () => []);
+    await getWorkload(OCT, NOV);
+
+    const shape = squash(fake.queries[0].sql).replace(/\$\d+/g, "$N").replace(/"leads"\./g, "");
+    const issued = `("stage" = $N and ("flag" is null or "flag" <> $N) and ("issued_at" >= $N and "issued_at" < $N))`;
+    expect(shape).toContain(`count(*) filter (where ${issued})`);
+    expect(shape).toContain(`sum("price") filter (where ${issued})`);
+    expect(fake.queries[0].params).toContain("issued");
+    expect(fake.queries[0].params).toContain("refused");
+  });
+});

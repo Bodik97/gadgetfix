@@ -4,6 +4,7 @@ import { getSiteStats, type SiteStats } from "@/db/siteStats";
 import { isAdmin, isOwner } from "@/lib/admin";
 import PeriodFilter from "../groshi/PeriodFilter";
 import { resolveRange } from "../groshi/period";
+import Tabs from "../pidsumky/Tabs";
 import { CLICK_LABELS, DEVICE_LABELS, DIRECT } from "./labels";
 import shared from "../page.module.css";
 import styles from "./page.module.css";
@@ -29,7 +30,8 @@ export default async function SiteStatsPage({
   // Статистика — лише для власника
   if (!(await isOwner())) redirect("/admin");
 
-  const range = resolveRange(await searchParams);
+  const params = await searchParams;
+  const range = resolveRange(params);
 
   let stats: SiteStats;
   try {
@@ -44,6 +46,7 @@ export default async function SiteStatsPage({
         <div className={shared.head}>
           <h1 className={shared.title}>Статистика сайту</h1>
         </div>
+        <Tabs active="/admin/statystyka" params={params} />
         <div className={shared.empty}>
           Таблицю статистики ще не створено в базі, тож відвідування поки не записуються.
           Запустіть <code>npm run db:push</code> — після цього сторінка запрацює.
@@ -73,6 +76,8 @@ export default async function SiteStatsPage({
           </p>
         </div>
       </div>
+
+      <Tabs active="/admin/statystyka" params={params} />
 
       <div className={styles.tools}>
         <PeriodFilter key={`${range.fromDay}:${range.toDay}`} range={range} base="/admin/statystyka" />
