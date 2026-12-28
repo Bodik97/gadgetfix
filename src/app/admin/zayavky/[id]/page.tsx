@@ -7,6 +7,7 @@ import { getLeadById } from "@/db/events";
 import { getOrderCounts, phoneKey } from "@/db/clients";
 import { unreadByLead } from "@/db/messages";
 import { getParts } from "@/db/parts";
+import { getOpenShift } from "@/db/kasa";
 import { adminDirectory, currentTeam } from "@/lib/admin";
 import { clientBotReady, linkedLeads } from "@/lib/clientBot";
 import { statusToStage } from "@/lib/stage";
@@ -35,7 +36,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   if (!lead) notFound();
 
   const db = getDb();
-  const [items, photos, signatures, events, unread, counts, stock, withBot, measurements, promises] = await Promise.all([
+  const [items, photos, signatures, events, unread, counts, stock, withBot, measurements, promises, shift] = await Promise.all([
     db.select().from(leadItems).where(eq(leadItems.leadId, id)).orderBy(asc(leadItems.createdAt)),
     db.select({ id: leadPhotos.id, slot: leadPhotos.slot }).from(leadPhotos).where(eq(leadPhotos.leadId, id)).orderBy(asc(leadPhotos.createdAt)),
     db.select({ kind: leadSignatures.kind }).from(leadSignatures).where(eq(leadSignatures.leadId, id)),
@@ -46,6 +47,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
     linkedLeads([lead]),
     db.select().from(leadMeasurements).where(eq(leadMeasurements.leadId, id)),
     db.select().from(leadPromises).where(eq(leadPromises.leadId, id)).orderBy(asc(leadPromises.createdAt)),
+    getOpenShift(),
   ]);
 
   // Коли заявка вперше стала на кожен етап: з нової історії (stage) або,
@@ -87,6 +89,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
       owner={team.owner}
       masterName={lead.assignee ? (team.names[lead.assignee] ?? lead.assignee) : null}
       clientAgreed={events.some((e) => e.text.startsWith("Клієнт погодив ціну"))}
+      shiftOpen={Boolean(shift)}
     />
   );
 }

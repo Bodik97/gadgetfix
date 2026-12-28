@@ -2,7 +2,6 @@ import { unreadByLead } from "@/db/messages";
 import { getEventsFor } from "@/db/adminStats";
 import { ARCHIVED } from "@/db/leads";
 import { getOrderCounts, phoneKey } from "@/db/clients";
-import { getPriceHints, hintKey } from "@/db/priceHistory";
 import { getReviewDiscounts } from "@/db/reviews";
 import type { Lead } from "@/db/schema";
 import { clientBotReady, linkedLeads } from "@/lib/clientBot";
@@ -24,11 +23,10 @@ export default async function LeadCards({
   openId?: string;
 }) {
   const ids = rows.map((r) => r.id);
-  const [eventsByLead, unread, orderCounts, priceHints, withBot, discounts] = await Promise.all([
+  const [eventsByLead, unread, orderCounts, withBot, discounts] = await Promise.all([
     getEventsFor(ids),
     unreadByLead(ids, "client"),
     getOrderCounts(rows.map((r) => r.phone)),
-    getPriceHints(),
     linkedLeads(rows),
     getReviewDiscounts(),
   ]);
@@ -57,11 +55,6 @@ export default async function LeadCards({
               telegram={botReady ? withBot.has(r.id) : null}
               discount={discountFor(r)}
               orders={orderCounts.get(phoneKey(r.phone) ?? "") ?? 1}
-              /* Заявки без ціни не входять у власну статистику, тож підказка
-                 завжди про інші ремонти. Там, де ціна вже стоїть, вона зайва. */
-              priceHint={
-                r.price === null ? (priceHints.get(hintKey(r.model, r.service) ?? "") ?? null) : null
-              }
             />
           ))}
         </div>

@@ -15,13 +15,14 @@ import { addExpense, EXPENSE_CATEGORIES, removeExpense } from "@/db/expenses";
 import { addPart, removePart, shiftPartQty } from "@/db/parts";
 import { rateLimit } from "@/lib/rateLimit";
 import { sendPush } from "@/lib/push";
-import { notifyClientStatus, offerPrice } from "@/lib/clientBot";
+import { notifyClientStatus } from "@/lib/clientBot";
 import { closeOrder } from "@/lib/handover";
 import { pushStatusToClient } from "@/lib/statusPush";
 import { statusToStage } from "@/lib/stage";
 import { normalizeUaPhone } from "@/lib/phone";
 import { dropPhotos, readPair, savePhoto } from "@/lib/photoPair";
 import { LIMITS, phoneProblem, plainText, validName } from "@/lib/validate";
+import { isMethod } from "@/lib/kasa";
 import { start } from "workflow/api";
 import { watchParcel } from "@/workflows/watch-parcel";
 import { clerkClient, currentUser } from "@clerk/nextjs/server";
@@ -469,94 +470,6 @@ export async function deleteReview(formData: FormData): Promise<void> {
   if (formData.get("back")) redirect("/admin/vidhuky");
 }
 
-/**
- * Гривні з того, що ввів майстер.
- * undefined = поля у формі не було, значення не чіпаємо;
- * null = майстер очистив поле.
- */
-function parseUah(form: FormData, key: string): number | null | undefined {
-  if (!form.has(key)) return undefined;
-
-  const text = String(form.get(key) ?? "").replace(/\s/g, "").replace(",", ".");
-  if (!text) return null;
-
-  const n = Math.round(Number(text));
-  // Не число або дурниця на кшталт від'ємної суми — поле не чіпаємо
-  if (!Number.isFinite(n) || n < 0 || n > 1_000_000) return undefined;
-  return n;
-}
-
-/** Відмітка-прапорець: «on» — поставили, інше — зняли, поля немає — не чіпаємо */
-function parseMark(form: FormData, key: string): boolean | undefined {
-  return form.has(key) ? form.get(key) === "on" : undefined;
-}
-
-/**
- * Погоджена ціна, собівартість деталі та відмітки про оплату.
- *
- * Пишемо лише ті поля, що прийшли у формі, — а форма шле тільки змінене.
- * Так картка, що довго стояла відкритою, не затирає своїми старими
- * значеннями правку другого майстра. Повертає текст помилки або null.
- */
-export async function setMoney(formData: FormData): Promise<string | null> {
-  if (!(await isAdmin())) redirect("/admin/vhid");
-
-  const id = String(formData.get("id") ?? "");
-  if (!id) return null;
-
-  const price = parseUah(formData, "price");
-  const partsCost = parseUah(formData, "partsCost");
-  const prepayment = parseUah(formData, "prepayment");
-  const prepaid = parseMark(formData, "prepaid");
-  const paid = parseMark(formData, "paid");
-
-  if ([price, partsCost, prepayment, prepaid, paid].every((v) => v === undefined)) return null;
-
-  const [before] = await getDb().select().from(leads).where(eq(leads.id, id)).limit(1);
-  if (!before) return null;
-
-  // Передоплата більша за ціну дала б у журналі каси відʼємну доплату при видачі
-  const nextPrice = price === undefined ? before.price : price;
-  const nextPrepayment = prepayment === undefined ? before.prepayment : prepayment;
-  if (nextPrice !== null && nextPrepayment !== null && nextPrepayment > nextPrice) {
-    return `Передоплата (${nextPrepayment} ₴) не може бути більшою за ціну (${nextPrice} ₴).`;
-  }
-
-  await getDb()
-    .update(leads)
-    .set({
-      ...(price === undefined ? {} : { price }),
-      ...(partsCost === undefined ? {} : { partsCost }),
-      ...(prepayment === undefined ? {} : { prepayment }),
-      // Дату ставимо раз: повторне збереження не має її зсувати
-      ...(prepaid === undefined ? {} : { prepaidAt: prepaid ? (before.prepaidAt ?? new Date()) : null }),
-      // Відмітку ставимо раз: повторне збереження не має зсувати дату оплати
-      ...(paid === undefined ? {} : { paidAt: paid ? (before.paidAt ?? new Date()) : null }),
-      updatedAt: new Date(),
-    })
-    .where(eq(leads.id, id));
-
-  // Клієнт бачить ціну в кабінеті, тож про її появу пишемо в хроніку
-  if (price !== undefined && price !== null && price !== before.price) {
-    await addEvent(id, { text: `Погодили ціну ремонту: ${price} ₴` });
-
-    // Клієнт із ботом погоджує ціну кнопкою — без дзвінка
-    await offerPrice({ ...before, price });
-  }
-
-  // Передоплата — умова початку робіт, тож її надходження теж подія
-  if (prepaid && !before.prepaidAt) {
-    const sum = prepayment ?? before.prepayment;
-    await addEvent(id, {
-      text: sum ? `Отримали передоплату: ${sum} ₴. Беремо пристрій у роботу.` : "Отримали передоплату. Беремо пристрій у роботу.",
-    });
-  }
-
-  revalidatePath("/admin");
-  revalidatePath("/moi-remonty");
-  return null;
-}
-
 /** Ті самі формати фото, що й у чаті: SVG та інше «image/*» у сховище не пускаємо */
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic"];
 
@@ -679,9 +592,14 @@ export async function createExpense(formData: FormData): Promise<string | null> 
 
   const note = String(formData.get("note") ?? "").trim().slice(0, 300);
 
-  await addExpense({ amount, category, note: note || null, spentAt });
+  // Без способу зміна не знає, чи віднімати витрату з готівки
+  const method = String(formData.get("method") ?? "");
+  if (!isMethod(method)) return "Оберіть, чим заплатили: готівка, картка чи переказ.";
+
+  await addExpense({ amount, category, note: note || null, spentAt, method });
 
   revalidatePath("/admin/groshi");
+  revalidatePath("/admin/zmina");
   revalidatePath("/admin");
   return null;
 }
@@ -697,6 +615,7 @@ export async function deleteExpense(formData: FormData): Promise<void> {
   await removeExpense(id);
 
   revalidatePath("/admin/groshi");
+  revalidatePath("/admin/zmina");
   revalidatePath("/admin");
 }
 

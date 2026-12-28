@@ -3,6 +3,9 @@ import { redirect } from "next/navigation";
 import { getMoney, getOutstanding, monthStart } from "@/db/adminStats";
 import { categoryLabel, getExpenses, getExpenseTotal } from "@/db/expenses";
 import { getMoneyJournal } from "@/db/moneyJournal";
+import { getMoneyByMethod } from "@/db/kasa";
+import { METHOD_KEYS, totalOf } from "@/lib/kasa";
+import { PAYMENT_LABEL } from "@/data/orderOptions";
 import { isAdmin, isOwner } from "@/lib/admin";
 import Expenses from "./Expenses";
 import PeriodFilter from "./PeriodFilter";
@@ -39,11 +42,12 @@ export default async function MoneyPage({
   const range = resolveRange(await searchParams);
   const { from, to } = range;
 
-  const [chosen, owed, spending, journal] = await Promise.all([
+  const [chosen, owed, spending, journal, byMethod] = await Promise.all([
     getMoney(from, to),
     getOutstanding(),
     getExpenses(from, to),
     getMoneyJournal(from, to),
+    getMoneyByMethod(from, to),
   ]);
 
   const spent = spending.reduce((sum, e) => sum + e.amount, 0);
@@ -148,6 +152,20 @@ export default async function MoneyPage({
         </div>
       </div>
 
+      <h2 className={styles.h2}>За способами оплати</h2>
+      <p className={shared.sectionNote}>
+        Разом {uah(totalOf(byMethod))} — стільки ж, скільки «Оплачено». «Не вказано» — старі записи, де спосіб не
+        обирали.
+      </p>
+      <div className={styles.big}>
+        {METHOD_KEYS.map((k) => (
+          <div key={k} className={styles.bigItem}>
+            <span className={styles.bigLabel}>{k === "none" ? "Не вказано" : PAYMENT_LABEL[k]}</span>
+            <span className={styles.bigValue}>{uah(byMethod[k])}</span>
+          </div>
+        ))}
+      </div>
+
       {owed.jobs > 0 && (
         <div className={styles.owed}>
           <div>
@@ -171,7 +189,7 @@ export default async function MoneyPage({
           id: e.id,
           день: day.format(e.spentAt),
           сума: uah(e.amount),
-          категорія: categoryLabel(e.category),
+          категорія: `${categoryLabel(e.category)} · ${e.method ? PAYMENT_LABEL[e.method].toLowerCase() : "спосіб не вказано"}`,
           нотатка: e.note,
         }))}
       />

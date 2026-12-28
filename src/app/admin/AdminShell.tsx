@@ -94,6 +94,17 @@ const groups: { title: string; items: NavItem[] }[] = [
         ),
       },
       {
+        href: "/admin/zmina",
+        label: "Зміна",
+        badge: null,
+        icon: (
+          <>
+            <circle cx="12" cy="12" r="8" />
+            <path d="M12 8v4l2.5 2.5" />
+          </>
+        ),
+      },
+      {
         href: "/admin/sklad",
         label: "Склад",
         badge: null,

@@ -8,7 +8,8 @@ import { WARRANTY_TERMS } from "@/data/warranty";
 import { orderLabel, STAGE_LABEL } from "@/lib/stage";
 import DeleteLead from "../../DeleteLead";
 import { resumeLead } from "../actions";
-import { advance, back, pause, refuse, saveDue, saveLocation, savePayment, savePrepayment, saveWarranty, unrefuse } from "./actions";
+import { advance, back, fixMoney, pause, refuse, saveDue, saveLocation, savePayment, savePrepayment, saveWarranty, unrefuse } from "./actions";
+import { moneyChanges, type MoneyState } from "@/lib/moneyFix";
 import { ChipSet, CopyText, OneOf, TextField } from "./Fields";
 import Items, { type StockPart, type TeamMember } from "./Items";
 import { Measurements, Promises } from "./Measure";
@@ -80,6 +81,7 @@ export default function OrderScreen({
   owner,
   masterName,
   clientAgreed,
+  shiftOpen,
 }: {
   lead: Lead;
   items: LeadItem[];
@@ -105,6 +107,8 @@ export default function OrderScreen({
   masterName: string | null;
   /** Клієнт натиснув «Погоджуюсь» у Telegram */
   clientAgreed: boolean;
+  /** Чи відкрита зміна каси — нагадуємо, але видачу не блокуємо */
+  shiftOpen: boolean;
 }) {
   const steps = lead.channel === "online" ? STEPS_ONLINE : STEPS_OWN;
   const issued = lead.stage === "issued";
@@ -122,6 +126,9 @@ export default function OrderScreen({
   const total = lead.price ?? 0;
   const prepaid = lead.prepaidAt ? (lead.prepayment ?? 0) : 0;
   const toPay = lead.paidAt ? 0 : Math.max(0, total - prepaid);
+  // Ціну після оплати власник міг виправити, а список робіт лишився старим
+  const itemsSum = items.reduce((sum, i) => sum + i.price, 0);
+  const priceFixed = items.length > 0 && lead.price !== null && lead.price !== itemsSum;
   const call = (fn: (f: FormData) => Promise<unknown>, entries: Record<string, string>) => {
     const f = new FormData();
     f.set("id", lead.id);
@@ -402,6 +409,7 @@ export default function OrderScreen({
                       value={lead.paymentMethod}
                       onPick={(v) => call(savePayment, { value: v })}
                     />
+                    {!shiftOpen && <ShiftReminder />}
                     <p className={styles.label}>
                       Підпис при видачі <span className={styles.required}>· обовʼязково</span>
                       <Hint id="signature" label="Підпис" />
@@ -468,6 +476,10 @@ export default function OrderScreen({
                 <span role="alert" className={styles.barError}>
                   {error}
                 </span>
+              ) : confirmRefuse && prepaid > 0 ? (
+                <span className={styles.barHint}>
+                  Передоплату {uah(prepaid)} не стирайте. Віддали гроші клієнту — власник записує це в Касі як витрату.
+                </span>
               ) : (
                 <span className={styles.barHint}>{notifyHint(lead, telegram)}</span>
               )}
@@ -527,11 +539,18 @@ export default function OrderScreen({
               <span>Робота і деталі</span>
               <span>{uah(total)}</span>
             </div>
-            {lead.channel === "own" && <Prepayment lead={lead} />}
+            {priceFixed && (
+              <p className={styles.labelHint}>Суму виправлено вручну · у списку робіт {uah(itemsSum)}</p>
+            )}
+            {lead.channel === "own" && <Prepayment lead={lead} shiftOpen={shiftOpen} />}
             <div className={styles.moneyTotal}>
               <span>{lead.paidAt ? "Оплачено" : "До сплати"}</span>
               <span>{lead.paidAt ? uah(total) : uah(toPay)}</span>
             </div>
+            {/* Після оплати гроші змінює лише власник — і сервер це перевіряє */}
+            {owner && lead.channel === "own" && (lead.paidAt !== null || issued || lead.flag === "refused") && (
+              <FixMoney lead={lead} />
+            )}
           </div>
 
           <div className={styles.panel}>
@@ -625,13 +644,161 @@ function WarrantyPick({ lead, onPick }: { lead: Lead; onPick: (days: number) => 
   );
 }
 
-/** Передоплата: сума й «отримали» однією дією — без галочки на 0 ₴ */
-function Prepayment({ lead }: { lead: Lead }) {
+const METHODS = (Object.keys(PAYMENT_LABEL) as (keyof typeof PAYMENT_LABEL)[]).map((k) => ({ value: k, label: PAYMENT_LABEL[k] }));
+
+/**
+ * «Виправити гроші» — лише власник (сервер теж перевіряє). Перед збереженням
+ * показуємо «було → стало»; у історію заявки пишеться, хто змінив.
+ */
+function FixMoney({ lead }: { lead: Lead }) {
+  const before: MoneyState = {
+    price: lead.price,
+    partsCost: lead.partsCost,
+    prepayment: lead.prepaidAt ? lead.prepayment : null,
+    prepaymentMethod: lead.prepaidAt ? lead.prepaymentMethod : null,
+    paymentMethod: lead.paymentMethod,
+    paid: lead.paidAt !== null,
+  };
+  const text = (n: number | null) => (n === null ? "" : String(n));
+  const [open, setOpen] = useState(false);
+  const [price, setPrice] = useState(text(before.price));
+  const [cost, setCost] = useState(text(before.partsCost));
+  const [pre, setPre] = useState(text(before.prepayment));
+  const [preMethod, setPreMethod] = useState(before.prepaymentMethod);
+  const [payMethod, setPayMethod] = useState(before.paymentMethod);
+  const [paid, setPaid] = useState(before.paid);
+  const [confirm, setConfirm] = useState<string[] | null>(null);
+  const [error, setError] = useState("");
+  const [pending, start] = useTransition();
+
+  const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(/\s/g, "")));
+  const after: MoneyState = {
+    price: num(price),
+    partsCost: num(cost),
+    prepayment: num(pre),
+    prepaymentMethod: num(pre) === null ? null : preMethod,
+    paymentMethod: payMethod,
+    paid,
+  };
+
+  const save = () => {
+    const f = new FormData();
+    f.set("id", lead.id);
+    f.set("price", price);
+    f.set("partsCost", cost);
+    f.set("prepayment", pre);
+    if (after.prepaymentMethod) f.set("prepaymentMethod", after.prepaymentMethod);
+    if (payMethod) f.set("paymentMethod", payMethod);
+    if (paid) f.set("paid", "on");
+    start(async () => {
+      const problem = await fixMoney(f);
+      setError(problem ?? "");
+      setConfirm(null);
+      if (!problem) setOpen(false);
+    });
+  };
+
+  if (!open) {
+    return (
+      <button type="button" className={styles.ghostBtn} onClick={() => setOpen(true)}>
+        Виправити гроші
+      </button>
+    );
+  }
+
+  const money = (id: string, label: string, value: string, set: (v: string) => void) => (
+    <div className={styles.field}>
+      <label htmlFor={id} className={styles.label}>
+        {label}
+      </label>
+      <input
+        id={id}
+        inputMode="numeric"
+        className={styles.inputSmall}
+        value={value}
+        placeholder="—"
+        onChange={(e) => set(e.target.value.replace(/[^\d\s]/g, ""))}
+      />
+    </div>
+  );
+
+  return (
+    <div className={styles.prepay}>
+      <p className={styles.panelTitle}>Виправити гроші · лише власник</p>
+      {money("fix-price", "Ціна, ₴", price, setPrice)}
+      {money("fix-cost", "Деталі (собівартість), ₴", cost, setCost)}
+      {money("fix-pre", "Передоплата, ₴", pre, setPre)}
+      {pre.trim() !== "" && <OneOf label="Чим внесли передоплату" options={METHODS} value={preMethod} onPick={setPreMethod} />}
+      <p className={styles.label}>Чим оплатили решту</p>
+      <OneOf label="Чим оплатили решту" options={METHODS} value={payMethod} onPick={setPayMethod} />
+      <label className={styles.moneyLabel}>
+        <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} /> Оплачено повністю
+      </label>
+
+      {confirm ? (
+        <>
+          <p className={styles.label}>Було → стало</p>
+          <ul className={styles.note}>
+            {confirm.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+          <div className={styles.prepayRow}>
+            <button type="button" className={styles.softBtn} onClick={save} disabled={pending}>
+              {pending ? "Зберігаємо…" : "Так, зберегти"}
+            </button>
+            <button type="button" className={styles.ghostBtn} onClick={() => setConfirm(null)} disabled={pending}>
+              Назад
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className={styles.prepayRow}>
+          <button
+            type="button"
+            className={styles.softBtn}
+            onClick={() => {
+              const changes = moneyChanges(before, after);
+              setError(changes.length === 0 ? "Нічого не змінено." : "");
+              setConfirm(changes.length === 0 ? null : changes);
+            }}
+          >
+            Перевірити зміни
+          </button>
+          <button type="button" className={styles.ghostBtn} onClick={() => setOpen(false)}>
+            Скасувати
+          </button>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className={styles.inlineError}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Зміну не відкрили — гроші запишуться, але нагадуємо */
+function ShiftReminder() {
+  return (
+    <p className={styles.note}>
+      Зміну каси не відкрито. Гроші все одно запишуться — відкрийте зміну в розділі{" "}
+      <a href="/admin/zmina">«Зміна»</a>.
+    </p>
+  );
+}
+
+/** Передоплата: сума, спосіб і «отримали» однією дією — без галочки на 0 ₴ */
+function Prepayment({ lead, shiftOpen }: { lead: Lead; shiftOpen: boolean }) {
   const [error, act, pending] = useActionState(async (_: string | null, f: FormData) => savePrepayment(f), null);
   const has = lead.prepaidAt !== null && lead.prepayment;
+  // Наперед нічого не вибрано: майстер обирає сам
+  const [method, setMethod] = useState<keyof typeof PAYMENT_LABEL | null>(has ? lead.prepaymentMethod : null);
   return (
     <form action={act} className={styles.prepay}>
       <input type="hidden" name="id" value={lead.id} />
+      {method && <input type="hidden" name="method" value={method} />}
       <label htmlFor="f-prepay" className={styles.moneyLabel}>
         Передоплата{has ? ` · ${day.format(lead.prepaidAt!)}` : ""}
         <Hint id="prepayment" label="Передоплата" />
@@ -654,6 +821,12 @@ function Prepayment({ lead }: { lead: Lead }) {
           </button>
         )}
       </div>
+      {lead.paidAt === null && (
+        <>
+          <OneOf label="Чим внесли передоплату" options={METHODS} value={method} onPick={setMethod} />
+          {!shiftOpen && <ShiftReminder />}
+        </>
+      )}
       {error && (
         <p role="alert" className={styles.inlineError}>
           {error}

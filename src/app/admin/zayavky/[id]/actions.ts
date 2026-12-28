@@ -19,6 +19,8 @@ import { pushStatusToClient } from "@/lib/statusPush";
 import { start } from "workflow/api";
 import { remindPriceLater } from "@/workflows/remind-price";
 import { isUuid, LIMITS, plainText, readImei, readUah, sniffImage } from "@/lib/validate";
+import { isMethod } from "@/lib/kasa";
+import { moneyChanges, type MoneyState } from "@/lib/moneyFix";
 
 /**
  * Дії сторінки заявки. Кожне поле зберігається одразу (як у старій картці),
@@ -151,7 +153,9 @@ export async function savePayment(form: FormData): Promise<void> {
   await master();
   const id = idOf(form);
   const value = field(form, "value");
-  if (!id || !["cash", "card", "transfer"].includes(value)) return;
+  if (!id || !isMethod(value)) return;
+  // Після оплати спосіб змінює лише власник — через «Виправити гроші»
+  if (await moneyLocked(id)) return;
   await getDb()
     .update(leads)
     .set({ paymentMethod: value as Lead["paymentMethod"], updatedAt: new Date() })
@@ -160,8 +164,10 @@ export async function savePayment(form: FormData): Promise<void> {
 }
 
 /**
- * Передоплата: сума й дата разом. Порожня сума — передоплату прибрано.
+ * Передоплата: сума, спосіб і дата разом. Порожня сума — передоплату прибрано
+ * (помилково внесену; повернення клієнту власник записує витратою).
  * Галочки «внесена» без суми більше немає — звідти бралося «оплатили 0 ₴».
+ * Дата лишається першою: правка суми не переносить гроші в інший день чи зміну.
  */
 export async function savePrepayment(form: FormData): Promise<string | null> {
   await master();
@@ -170,15 +176,97 @@ export async function savePrepayment(form: FormData): Promise<string | null> {
   if (!id) return null;
   if (amount === undefined || amount === 0) return "Передоплата — ціле число гривень.";
 
+  const lead = await getLeadById(id);
+  if (!lead) return "Заявку не знайдено — можливо, її видалили.";
+  if (lead.paidAt) return "Заявку вже оплачено. Гроші виправляє власник — кнопка «Виправити гроші» в цій картці.";
+
   if (amount === null) {
-    await getDb().update(leads).set({ prepayment: null, prepaidAt: null, updatedAt: new Date() }).where(eq(leads.id, id));
-  } else {
     await getDb()
       .update(leads)
-      .set({ prepayment: amount, prepaidAt: new Date(), updatedAt: new Date() })
+      .set({ prepayment: null, prepaidAt: null, prepaymentMethod: null, updatedAt: new Date() })
+      .where(eq(leads.id, id));
+  } else {
+    const method = field(form, "method");
+    if (!isMethod(method)) return "Оберіть, чим внесли передоплату: готівка, картка чи переказ.";
+    await getDb()
+      .update(leads)
+      .set({ prepayment: amount, prepaymentMethod: method, prepaidAt: lead.prepaidAt ?? new Date(), updatedAt: new Date() })
       .where(eq(leads.id, id));
   }
   refresh(id);
+  return null;
+}
+
+/**
+ * «Виправити гроші» — лише власник, будь-яка заявка, зокрема вже оплачена.
+ * Пишемо в історію, що було і що стало, і хто змінив. Повертає текст помилки або null.
+ */
+export async function fixMoney(form: FormData): Promise<string | null> {
+  const me = await master();
+  if (me.role !== "owner") return "Гроші після оплати виправляє лише власник.";
+  const id = idOf(form);
+  const lead = id ? await getLeadById(id) : undefined;
+  if (!lead) return "Заявку не знайдено — можливо, її видалили.";
+
+  const price = readUah(field(form, "price"));
+  const partsCost = readUah(field(form, "partsCost"));
+  const prepayment = readUah(field(form, "prepayment"));
+  if (price === undefined || partsCost === undefined || prepayment === undefined) {
+    return "Суми — цілі гривні цифрами, без копійок. Порожнє поле — суми немає.";
+  }
+  if (prepayment === 0) return "Передоплата 0 ₴ — залиште поле порожнім.";
+  if (price !== null && prepayment !== null && prepayment > price) {
+    return `Передоплата (${prepayment} ₴) не може бути більшою за ціну (${price} ₴).`;
+  }
+
+  const pick = (key: string) => {
+    const v = field(form, key);
+    return isMethod(v) ? v : null;
+  };
+  const after: MoneyState = {
+    price,
+    partsCost,
+    prepayment,
+    prepaymentMethod: prepayment === null ? null : pick("prepaymentMethod"),
+    paymentMethod: pick("paymentMethod"),
+    paid: field(form, "paid") === "on",
+  };
+  const before: MoneyState = {
+    price: lead.price,
+    partsCost: lead.partsCost,
+    prepayment: lead.prepaidAt ? lead.prepayment : null,
+    prepaymentMethod: lead.prepaidAt ? lead.prepaymentMethod : null,
+    paymentMethod: lead.paymentMethod,
+    paid: lead.paidAt !== null,
+  };
+
+  const changes = moneyChanges(before, after);
+  if (changes.length === 0) return null;
+
+  // Пишемо лише змінене: поле, якого власник не чіпав, лишається як було
+  const changed = (key: keyof MoneyState) => before[key] !== after[key];
+  const prepaymentChanged = changed("prepayment") || changed("prepaymentMethod");
+  await getDb()
+    .update(leads)
+    .set({
+      ...(changed("price") ? { price: after.price } : {}),
+      ...(changed("partsCost") ? { partsCost: after.partsCost } : {}),
+      // Дати лишаються першими; нова передоплата чи оплата — від сьогодні
+      ...(prepaymentChanged
+        ? {
+            prepayment: after.prepayment,
+            prepaymentMethod: after.prepaymentMethod,
+            prepaidAt: after.prepayment === null ? null : (lead.prepaidAt ?? new Date()),
+          }
+        : {}),
+      ...(changed("paymentMethod") ? { paymentMethod: after.paymentMethod } : {}),
+      ...(changed("paid") ? { paidAt: after.paid ? (lead.paidAt ?? new Date()) : null } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(leads.id, id));
+  await addEvent(id, { text: `Виправлено гроші: ${changes.join("; ")}`, actor: me.email });
+  refresh(id);
+  revalidatePath("/admin/groshi");
   return null;
 }
 

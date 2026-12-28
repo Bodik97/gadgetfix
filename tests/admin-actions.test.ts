@@ -164,7 +164,7 @@ describe("без входу майстра жодна дія не змінює �
       [
         "addNote", "addReview", "addWork", "applyReviewDiscount", "createExpense", "createLead", "createPart",
         "deleteExpense", "deleteLead", "deletePart", "deleteReview", "deleteWork", "removePushSubscription", "savePushSubscription", "sendTestPush",
-        "setAssignee", "setMoney", "setReviewDiscount", "setReviewPublished", "setStatus", "setTtn", "setWarranty",
+        "setAssignee", "setReviewDiscount", "setReviewPublished", "setStatus", "setTtn", "setWarranty",
         "shiftPart",
       ].sort(),
     );
@@ -592,98 +592,6 @@ describe("addNote і setTtn", () => {
   });
 });
 
-describe("setMoney", () => {
-  it("ціна з пробілами й комою, подія про погоджену ціну", async () => {
-    fake.onSelect(leads, () => [LEAD]);
-    await actions.setMoney(form({ id: LEAD.id, price: "3 499,6" }));
-    const w = writesText();
-    expect(w[0]).toMatch(/"price" = \$1/);
-    expect(fake.writes()[0].params[0]).toBe(3500);
-    expect(w[1]).toContain("Погодили ціну ремонту: 3500 ₴");
-  });
-
-  it("від'ємна чи нечислова сума поле не чіпає", async () => {
-    fake.onSelect(leads, () => [LEAD]);
-    await actions.setMoney(form({ id: LEAD.id, price: "-5", partsCost: "abc" }));
-    expect(fake.writes()).toEqual([]);
-  });
-
-  it("пишеться лише те поле, що прийшло: стара вкладка не затирає ціну й відмітки, які поставив інший майстер", async () => {
-    // У базі вже ціна 3000 і «оплачено»; з давно відкритої картки міняють лише деталь
-    fake.onSelect(leads, () => [{ ...LEAD, price: 3000, paidAt: new Date("2026-04-01T09:00:00Z") }]);
-    expect(await actions.setMoney(form({ id: LEAD.id, partsCost: "900" }))).toBeNull();
-
-    const w = fake.writes();
-    expect(w).toHaveLength(1);
-    expect(w[0].sql).toMatch(/^update "leads" set "parts_cost" = \$1, "updated_at" = \$2 where/);
-    expect(w[0].params[0]).toBe(900);
-    // Ціну не чіпали — клієнту її вдруге не пропонуємо
-    expect(m.offered).toEqual([]);
-  });
-
-  it("нова ціна — клієнту з ботом пропонуємо її один раз; та сама вдруге — ні події, ні пропозиції", async () => {
-    fake.onSelect(leads, () => [LEAD]);
-    await actions.setMoney(form({ id: LEAD.id, price: "3500" }));
-    expect(m.offered).toEqual([3500]);
-
-    fake.reset();
-    fake.onSelect(leads, () => [{ ...LEAD, price: 3500 }]);
-    await actions.setMoney(form({ id: LEAD.id, price: "3500" }));
-    expect(m.offered).toEqual([3500]);
-    expect(fake.writes()).toHaveLength(1);
-  });
-
-  it("передоплата більша за ціну — зрозуміла помилка, нічого не пишемо", async () => {
-    fake.onSelect(leads, () => [{ ...LEAD, price: 1000 }]);
-    expect(await actions.setMoney(form({ id: LEAD.id, prepayment: "1500" }))).toBe(
-      "Передоплата (1500 ₴) не може бути більшою за ціну (1000 ₴).",
-    );
-
-    // Так само, коли ціну опускають нижче вже вписаної передоплати
-    fake.reset();
-    fake.onSelect(leads, () => [{ ...LEAD, price: 2000, prepayment: 800 }]);
-    expect(await actions.setMoney(form({ id: LEAD.id, price: "500" }))).toMatch(/Передоплата \(800 ₴\)/);
-    expect(fake.writes()).toEqual([]);
-
-    // Рівна ціні — можна
-    fake.reset();
-    fake.onSelect(leads, () => [{ ...LEAD, price: 1000 }]);
-    expect(await actions.setMoney(form({ id: LEAD.id, prepayment: "1000" }))).toBeNull();
-    expect(fake.writes()).toHaveLength(1);
-  });
-
-  it("повторне збереження не зсуває дату оплати", async () => {
-    const paidAt = new Date("2026-04-01T09:00:00.000Z");
-    fake.onSelect(leads, () => [{ ...LEAD, paidAt }]);
-    await actions.setMoney(form({ id: LEAD.id, paid: "on" }));
-    expect(fake.writes()[0].params).toContain(paidAt.toISOString());
-    expect(fake.writes()[0].sql).not.toMatch(/"prepaid_at"|"price"/);
-  });
-
-  it("зняли відмітку «оплачено» — дата оплати стирається, передоплату не чіпаємо", async () => {
-    fake.onSelect(leads, () => [{ ...LEAD, paidAt: new Date(), prepaidAt: new Date() }]);
-    await actions.setMoney(form({ id: LEAD.id, paid: "off" }));
-    expect(fake.writes()[0].sql).toMatch(/^update "leads" set "paid_at" = \$1, "updated_at" = \$2 where/);
-    expect(fake.writes()[0].params[0]).toBeNull();
-  });
-
-  it("передоплата вперше — подія з сумою; повторно — без події", async () => {
-    fake.onSelect(leads, () => [LEAD]);
-    await actions.setMoney(form({ id: LEAD.id, prepaid: "on", prepayment: "800" }));
-    expect(writesText()[1]).toContain("Отримали передоплату: 800 ₴");
-
-    fake.reset();
-    fake.onSelect(leads, () => [{ ...LEAD, prepaidAt: new Date(), prepayment: 800 }]);
-    await actions.setMoney(form({ id: LEAD.id, prepaid: "on", prepayment: "800" }));
-    expect(fake.writes()).toHaveLength(1);
-  });
-
-  it("неіснуюча заявка — нічого не пишемо", async () => {
-    await actions.setMoney(form({ id: LEAD.id, price: "100" }));
-    expect(fake.writes()).toEqual([]);
-  });
-});
-
 describe("addReview", () => {
   it("закороткий текст чи без імені — помилка, без запису", async () => {
     expect(await actions.addReview(form({ authorName: "О", text: "Дуже добре все" }))).toBe("Впишіть імʼя автора.");
@@ -849,10 +757,16 @@ describe("витрати й склад", () => {
   });
 
   it("невідома категорія стає «other»", async () => {
-    expect(await actions.createExpense(form({ amount: "1 200", category: "hack" }))).toBeNull();
+    expect(await actions.createExpense(form({ amount: "1 200", category: "hack", method: "cash" }))).toBeNull();
     const [insert] = fake.writes();
     expect(insert.sql).toMatch(/^insert into "expenses"/);
-    expect(insert.params).toEqual(expect.arrayContaining([1200, "other"]));
+    expect(insert.params).toEqual(expect.arrayContaining([1200, "other", "cash"]));
+  });
+
+  it("без способу оплати чи з вигаданим — підказка, нічого не пишемо", async () => {
+    expect(await actions.createExpense(form({ amount: "500" }))).toMatch(/готівка, картка чи переказ/);
+    expect(await actions.createExpense(form({ amount: "500", method: "crypto" }))).toMatch(/готівка, картка чи переказ/);
+    expect(fake.writes()).toEqual([]);
   });
 
   it("деталь без назви — помилка", async () => {

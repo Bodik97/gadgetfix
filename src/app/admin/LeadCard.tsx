@@ -52,7 +52,6 @@ export default function LeadCard({
   events,
   unread = 0,
   orders = 1,
-  priceHint = null,
   defaultOpen = false,
   telegram = null,
   discount = null,
@@ -64,8 +63,6 @@ export default function LeadCard({
   unread?: number;
   /** Скільки всього звернень з цього номера, разом із цим */
   orders?: number;
-  /** Скільки брали за цю ж роботу на цій же моделі раніше */
-  priceHint?: { count: number; last: number; min: number; max: number } | null;
   /** Відкрити розгорнутою — коли майстер прийшов сюди із сигналу */
   defaultOpen?: boolean;
   /** Чи підключив клієнт бота зі статусами; null — бот не налаштований, позначки немає */
@@ -234,7 +231,8 @@ export default function LeadCard({
         prepayment={r.prepayment}
         prepaidAt={r.prepaidAt}
         paidAt={r.paidAt}
-        hint={priceHint}
+        paymentMethod={r.paymentMethod}
+        prepaymentMethod={r.prepaymentMethod}
       />
 
       {discount && !discount.applied && !r.discount && (
