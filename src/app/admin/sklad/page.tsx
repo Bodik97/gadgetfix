@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getParts, getStockValue } from "@/db/parts";
-import { isAdmin } from "@/lib/admin";
+import { isAdmin, isOwner } from "@/lib/admin";
 import { deletePart, shiftPart } from "../actions";
 import AddPart from "./AddPart";
 import shared from "../page.module.css";
@@ -19,7 +19,7 @@ const uah = (n: number) => `${n.toLocaleString("uk-UA")} ₴`;
 export default async function StockPage() {
   if (!(await isAdmin())) redirect("/admin/vhid");
 
-  const [rows, total] = await Promise.all([getParts(), getStockValue()]);
+  const [rows, total, owner] = await Promise.all([getParts(), getStockValue(), isOwner()]);
   const toOrder = rows.filter((p) => p.qty <= p.minQty);
 
   return (
@@ -101,15 +101,18 @@ export default async function StockPage() {
                   </form>
                 </span>
 
-                <form action={deletePart}>
-                  <input type="hidden" name="id" value={p.id} />
-                  <button type="submit" className={styles.remove} aria-label={`Прибрати зі складу: ${p.name}`}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
-                      <path d="M6 6l12 12" />
-                      <path d="M18 6L6 18" />
-                    </svg>
-                  </button>
-                </form>
+                {/* Прибрати позицію може лише власник */}
+                {owner && (
+                  <form action={deletePart}>
+                    <input type="hidden" name="id" value={p.id} />
+                    <button type="submit" className={styles.remove} aria-label={`Прибрати зі складу: ${p.name}`}>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+                        <path d="M6 6l12 12" />
+                        <path d="M18 6L6 18" />
+                      </svg>
+                    </button>
+                  </form>
+                )}
               </li>
             );
           })}
