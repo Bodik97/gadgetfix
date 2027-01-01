@@ -1,203 +1,307 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { bookingModels } from "@/data/landing";
-import { askContacts, askModel, done, greeting, symptoms, type Symptom } from "@/data/botScript";
+import { bubble as bubbleText, greeting, hints } from "@/data/botScript";
 import { site } from "@/data/site";
-import FormError from "./FormError";
+import BotAvatar from "./BotAvatar";
 import styles from "./ChatBot.module.css";
-import TelegramConnect from "@/components/TelegramConnect";
-import PhoneInput, { formatPhone, localDigits, phoneComplete } from "./PhoneInput";
-import { LIMITS, onlyLetters, plainText, validName } from "@/lib/validate";
+import { useAuthState } from "./auth/authStore";
+import { useBooking, useBookingOpen } from "./BookingModal";
+import { consult, newTalk, type Line, type Talk } from "@/lib/consultant";
+import { LIMITS, plainText } from "@/lib/validate";
 
-type Line = { from: "bot" | "me"; text: string };
+/** Телефони в тексті Фікса — посиланнями */
+const PHONE_RE = new RegExp(`(${site.phones.map((p) => p.label).join("|")})`);
 
-type Step = "symptom" | "describe" | "model" | "modelText" | "contacts" | "sent";
+function BotText({ text }: { text: string }) {
+  return text.split(PHONE_RE).map((part, i) => {
+    const phone = site.phones.find((p) => p.label === part);
+    return phone ? (
+      <a key={i} href={phone.href} className={styles.link}>
+        {part}
+      </a>
+    ) : (
+      part
+    );
+  });
+}
 
-/** Моделі для швидкого вибору. «Інше / не знаю» замінює кнопка, що дає вписати свою */
-const modelChips = bookingModels.filter((m) => m !== "Інше / не знаю");
-
-/** Пауза перед відповіддю помічника — щоб репліки не з'являлись усі разом */
+/** Пауза перед відповіддю помічника — щоб репліка не вискакувала миттєво */
 const TYPING_MS = 550;
 
-/** Іван — намальований робот у кольорах бренду: одразу видно, що відповідає не людина */
-function BotAvatar({ size }: { size: number }) {
-  return (
-    <svg className={styles.avatar} width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
-      <circle cx="20" cy="20" r="20" fill="#111311" />
-      <path d="M20 6.5v4" stroke="#DCF35A" strokeWidth="1.8" strokeLinecap="round" />
-      <circle cx="20" cy="5.8" r="1.9" fill="#DCF35A" />
-      <rect x="9.5" y="11" width="21" height="17" rx="6" fill="#DCF35A" />
-      <rect x="6.6" y="16.5" width="2.4" height="6" rx="1.2" fill="#DCF35A" />
-      <rect x="31" y="16.5" width="2.4" height="6" rx="1.2" fill="#DCF35A" />
-      <circle cx="15.8" cy="18.6" r="2.3" fill="#111311" />
-      <circle cx="24.2" cy="18.6" r="2.3" fill="#111311" />
-      <path d="M15.6 23.6c1.3 1.3 2.8 1.9 4.4 1.9s3.1-.6 4.4-1.9" fill="none" stroke="#111311" strokeWidth="1.7" strokeLinecap="round" />
-    </svg>
-  );
+/** Скільки секунд клієнт дивиться на «Записатись», перш ніж форма відкриється сама */
+const AUTO_OPEN_S = 20;
+
+/** Форма вже відкривалась або від неї відмовились — до кінця візиту сама не з'явиться */
+const AUTO_DONE_KEY = "chat-auto-booking-done";
+
+/** Скільки секунд клієнт дивиться на сторінку, перш ніж з'явиться хмаринка */
+const BUBBLE_AFTER_S = 5;
+/** На телефоні хмаринка зникає сама */
+const BUBBLE_PHONE_MS = 8000;
+/** Закрили хрестиком — тиждень не турбуємо */
+const BUBBLE_REST_MS = 7 * 24 * 60 * 60 * 1000;
+const BUBBLE_DONE_KEY = "chat-bubble-done";
+const BUBBLE_CLOSED_KEY = "chat-bubble-closed";
+const PHONE = "(max-width: 860px)";
+
+/** Розмова — лише в цій вкладці браузера: переживає перехід і оновлення сторінки */
+const SAVED_KEY = "chat-talk-v1";
+
+/** Сховище буває вимкнене (приватний режим) — тоді просто не пам'ятаємо */
+function read(storage: "localStorage" | "sessionStorage", key: string): string | null {
+  try {
+    return window[storage].getItem(key);
+  } catch {
+    return null;
+  }
 }
+function write(storage: "localStorage" | "sessionStorage", key: string, value: string | null) {
+  try {
+    if (value === null) window[storage].removeItem(key);
+    else window[storage].setItem(key, value);
+  } catch {}
+}
+
+type Saved = { lines: Line[]; talk: Talk; offer: boolean };
+
+/** Вкладка видима, вікно браузера активне, і сторінку не закриває інше вікно */
+const isWatching = () => !document.hidden && document.hasFocus() && !document.querySelector("dialog[open]");
+
+/** Чи хмаринка (до 300px, ліворуч від кнопки чату) не ляже на кнопку, поле чи заголовок */
+function bubbleFits(launcher: HTMLElement): boolean {
+  const box = launcher.getBoundingClientRect();
+  const width = Math.min(300, box.left - 22);
+  for (const x of [0, 0.25, 0.5, 0.75, 1]) {
+    for (const y of [4, 28, 52, 84]) {
+      const under = document.elementFromPoint(box.left - 10 - width * x, box.bottom - y);
+      if (under?.closest("a, button, input, textarea, select, label, h1, h2, h3")) return false;
+    }
+  }
+  return true;
+}
+
+/** Без сховища пам'ятаємо принаймні до перезавантаження */
+let autoDone = false;
+const isAutoDone = () => autoDone || read("sessionStorage", AUTO_DONE_KEY) !== null;
+function markAutoDone() {
+  autoDone = true;
+  write("sessionStorage", AUTO_DONE_KEY, "1");
+}
+
+/** Тут помічник зайвий: в адмінці й на сторінках клієнта є справжній чат */
+const HIDDEN_ON = ["/admin", "/kabinet", "/moi-remonty", "/moi-znyzhky", "/profil", "/vhid"];
 
 export default function ChatBot() {
   const pathname = usePathname();
+  const hidden = HIDDEN_ON.some((p) => pathname.startsWith(p));
+  const openBooking = useBooking();
+  const bookingOpen = useBookingOpen();
+  const { isLoaded, isSignedIn } = useAuthState();
 
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<Line[]>([{ from: "bot", text: greeting }]);
-  const [step, setStep] = useState<Step>("symptom");
+  const [talk, setTalk] = useState<Talk>(newTalk);
+  // Фікс радить записатись — кнопка яскрава; натиснути її можна будь-коли
+  const [offer, setOffer] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(false);
   const [typing, setTyping] = useState(false);
-  // Скільки реплік помічника ще в черзі. Кнопки відповіді чекають останню:
-  // між двома репліками поспіль «друкує» на мить гасне, і вони блимали б
-  const [queued, setQueued] = useState(0);
-
-  const [symptom, setSymptom] = useState<Symptom | null>(null);
-  const [details, setDetails] = useState("");
-  const [model, setModel] = useState("");
   const [draft, setDraft] = useState("");
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [error, setError] = useState("");
-  const [telegram, setTelegram] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
 
+  const [bubble, setBubble] = useState(false);
+
+  const launcherRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const timers = useRef<number[]>([]);
+  const timer = useRef(0);
+  /** Номер розмови: відповідь, що надійшла після «Почати спочатку», відкидаємо */
+  const run = useRef(0);
 
   // Нова репліка має бути видно без прокрутки вручну
   useEffect(() => {
-    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
-  }, [lines, step, typing]);
+    // На старті — з початку: інакше на малому екрані підказки витіснили б привітання
+    if (listRef.current && lines.length > 1) listRef.current.scrollTop = listRef.current.scrollHeight;
+  }, [lines, typing]);
 
-  // Esc закриває вікно — як будь-яке спливне вікно
+  /** Закрили чат, коли вже пропонували запис, — це відмова, формою не наздоганяємо */
+  const close = () => {
+    if (autoOpen) markAutoDone();
+    setOpen(false);
+  };
+
+  // Esc закриває вікно — як будь-яке спливне вікно. Коли поверх відкрита форма
+  // запису, Esc стосується її, а чат із кнопкою лишається
+  const onEscape = useEffectEvent(close);
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    if (!open || bookingOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onEscape();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, bookingOpen]);
 
-  // В адмінці й на сторінці клієнта помічник зайвий: там є справжній чат
-  if (["/admin", "/kabinet", "/moi-remonty", "/moi-znyzhky", "/profil", "/vhid"].some((p) => pathname.startsWith(p))) return null;
-
-  /** Таймер, який скасовує «Почати спочатку» — щоб стара репліка не з'явилась у новій розмові */
-  const later = (fn: () => void, ms: number) => {
-    timers.current.push(window.setTimeout(fn, ms));
+  const openForm = () => {
+    openBooking({ ...talk.booking, editModel: true, note: "Через помічника на сайті" });
   };
+  const openByTimer = useEffectEvent(openForm);
 
-  const say = (text: string, delay = 0) => {
-    setQueued((n) => n + 1);
-    later(() => setTyping(true), delay);
-    later(() => {
-      setLines((l) => [...l, { from: "bot", text }]);
-      setTyping(false);
-      setQueued((n) => n - 1);
-    }, delay + TYPING_MS);
-  };
+  // Форму вже бачили — байдуже, з якої кнопки: вдруге сама не відкриється
+  useEffect(() => {
+    if (bookingOpen) markAutoDone();
+  }, [bookingOpen]);
 
-  const mine = (text: string) => setLines((l) => [...l, { from: "me", text }]);
+  // Хто увійшов, записується в кабінеті: раптовий перехід туди збив би з пантелику
+  // Клієнт пише — не перебиваємо: відлік почнеться заново, коли поле порожнє
+  const canAutoOpen =
+    autoOpen && open && !hidden && !typing && draft === "" && !bookingOpen && isLoaded && !isSignedIn;
 
-  const pickSymptom = (s: Symptom) => {
-    setSymptom(s);
-    mine(s.label);
-    say(s.reply);
-    if (s.id === "other") {
-      setStep("describe");
-      return;
+  // Рахуємо лише секунди, коли на сторінку справді дивляться
+  useEffect(() => {
+    if (!canAutoOpen || isAutoDone()) return;
+    let seconds = 0;
+    const id = window.setInterval(() => {
+      if (!isWatching()) return;
+      seconds += 1;
+      if (seconds < AUTO_OPEN_S) return;
+      window.clearInterval(id);
+      markAutoDone();
+      openByTimer();
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [canAutoOpen]);
+
+  // Хмаринка: раз за візит, і лише якщо чат ще не відкривали
+  useEffect(() => {
+    if (open || hidden || bubble) return;
+    const closed = Number(read("localStorage", BUBBLE_CLOSED_KEY));
+    if (Date.now() - closed < BUBBLE_REST_MS) return;
+    // Тиждень минув — позначку стираємо, як обіцяє сторінка «Персональні дані»
+    write("localStorage", BUBBLE_CLOSED_KEY, null);
+    if (read("sessionStorage", BUBBLE_DONE_KEY)) return;
+    let seconds = 0;
+    const id = window.setInterval(() => {
+      if (!isWatching()) return;
+      seconds += 1;
+      if (seconds < BUBBLE_AFTER_S || !launcherRef.current) return;
+      // Заповнюють форму або під хмаринкою щось потрібне — зачекаємо
+      if (document.activeElement?.matches("input, textarea, select")) return;
+      if (!bubbleFits(launcherRef.current)) return;
+      window.clearInterval(id);
+      write("sessionStorage", BUBBLE_DONE_KEY, "1");
+      setBubble(true);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [open, hidden, bubble]);
+
+  // На телефоні місця мало: гортають далі або минуло кілька секунд — ховаємо
+  useEffect(() => {
+    if (!bubble || !window.matchMedia(PHONE).matches) return;
+    const from = window.scrollY;
+    const hide = () => setBubble(false);
+    const onScroll = () => Math.abs(window.scrollY - from) > 40 && hide();
+    const id = window.setTimeout(hide, BUBBLE_PHONE_MS);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, [bubble]);
+
+  if (hidden) return null;
+
+  const openChat = () => {
+    setBubble(false);
+    write("sessionStorage", BUBBLE_DONE_KEY, "1");
+    // Після оновлення сторінки — продовжуємо ту саму розмову
+    if (lines.length === 1) {
+      try {
+        const saved: Saved | null = JSON.parse(read("sessionStorage", SAVED_KEY) ?? "null");
+        if (saved) {
+          setLines(saved.lines);
+          setTalk(saved.talk);
+          setOffer(saved.offer);
+        }
+      } catch {}
     }
-    say(askModel, TYPING_MS + 100);
-    setStep("model");
+    setOpen(true);
   };
 
-  const pickModel = (value: string) => {
-    setModel(value);
-    mine(value);
-    setStep("contacts");
-    say(askContacts);
+  const closeBubble = () => {
+    setBubble(false);
+    write("localStorage", BUBBLE_CLOSED_KEY, String(Date.now()));
   };
 
-  /** Відповідь своїми словами: опис поломки або модель, якої немає в списку */
-  const submitDraft = (e: React.FormEvent) => {
+  /** Перейшли на сторінку: на телефоні чат закривав би її — згортаємо, розмова лишається */
+  const onPage = () => {
+    if (window.matchMedia(PHONE).matches) setOpen(false);
+  };
+
+  const send = async (text: string) => {
+    const history: Line[] = [...lines, { from: "me", text }];
+    setLines(history);
+    setDraft("");
+    setTyping(true);
+    setAutoOpen(false);
+
+    const current = run.current;
+    const reply = await consult(talk, text, history);
+    if (current !== run.current) return;
+
+    timer.current = window.setTimeout(() => {
+      const next: Line[] = [
+        ...history.slice(0, -1),
+        { from: "me", text, secret: reply.secret },
+        { from: "bot", text: reply.say, links: reply.links },
+      ];
+      setLines(next);
+      setTalk(reply.talk);
+      setOffer(reply.offer);
+      setAutoOpen(reply.autoOpen);
+      setTyping(false);
+      const safe = next.map((l) => (l.secret ? { ...l, text: "•••" } : l));
+      write("sessionStorage", SAVED_KEY, JSON.stringify({ lines: safe, talk: reply.talk, offer: reply.offer } satisfies Saved));
+    }, TYPING_MS);
+  };
+
+  const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if (text.length < 2) {
-      setError(step === "describe" ? "Напишіть хоча б кілька слів." : "Впишіть марку й модель.");
-      return;
-    }
-    setDraft("");
-    setError("");
-    if (step === "describe") {
-      setDetails(text);
-      mine(text);
-      setStep("model");
-      say(askModel);
-    } else {
-      pickModel(text);
-    }
+    if (text && !typing) send(text);
   };
 
   const restart = () => {
-    timers.current.forEach(clearTimeout);
-    timers.current = [];
+    run.current += 1;
+    clearTimeout(timer.current);
+    write("sessionStorage", SAVED_KEY, null);
     setLines([{ from: "bot", text: greeting }]);
-    setStep("symptom");
+    setTalk(newTalk);
+    setOffer(false);
+    setAutoOpen(false);
     setTyping(false);
-    setQueued(0);
-    setSymptom(null);
-    setDetails("");
-    setModel("");
     setDraft("");
-    setError("");
-  };
-
-  const send = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    const cleanName = name.trim();
-
-    if (!validName(cleanName)) {
-      setError("Впишіть, будь ласка, імʼя — щоб майстер знав, як до вас звертатись.");
-      return;
-    }
-    if (!phoneComplete(phone)) {
-      setError("Перевірте номер телефону — здається, у ньому бракує цифр.");
-      return;
-    }
-
-    setSending(true);
-    setError("");
-    try {
-      const res = await fetch("/api/lead", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: cleanName,
-          phone: phone.trim(),
-          model,
-          service: symptom?.service ?? "",
-          problem: ["Через помічника на сайті", symptom?.label, details].filter(Boolean).join(": "),
-          source: "landing",
-        }),
-      });
-      if (!res.ok) throw new Error(String(res.status));
-      setTelegram((await res.json().catch(() => null))?.telegram ?? null);
-
-      mine(`${cleanName}, ${formatPhone(localDigits(phone))}`);
-      setStep("sent");
-      say(done);
-    } catch {
-      setError(`Не вдалося надіслати. Зателефонуйте, будь ласка: ${site.phones[0].label}`);
-    } finally {
-      setSending(false);
-    }
   };
 
   if (!open) {
     return (
-      <button type="button" className={`${styles.launcher} accent-edge`} onClick={() => setOpen(true)} aria-label="Консультація" data-track="chat-open">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M4 5h16v11H9l-5 4z" />
-        </svg>
-        <span className={styles.launcherLabel}>Консультація</span>
-      </button>
+      <div className={styles.dock}>
+        <button ref={launcherRef} type="button" className={`${styles.launcher} accent-edge`} onClick={openChat} aria-label="Консультація" data-track="chat-open">
+          <BotAvatar size={36} />
+          <span className={styles.launcherLabel}>Консультація</span>
+        </button>
+        {bubble && (
+          <div className={styles.bubble} role="status">
+            <button type="button" className={styles.bubbleText} onClick={openChat} data-track="chat-bubble">
+              {bubbleText}
+            </button>
+            <button type="button" className={styles.bubbleClose} onClick={closeBubble} aria-label="Закрити підказку">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                <path d="M6 6l12 12" />
+                <path d="M18 6L6 18" />
+              </svg>
+            </button>
+          </div>
+        )}
+      </div>
     );
   }
 
@@ -207,7 +311,7 @@ export default function ChatBot() {
         <div className={styles.who}>
           <BotAvatar size={42} />
           <div>
-            <div className={styles.title}>Іван</div>
+            <div className={styles.title}>Фікс</div>
             {/* Чесно кажемо, що це не людина */}
             <div className={styles.subtitle}>Бот-помічник · майстер передзвонить</div>
           </div>
@@ -219,7 +323,7 @@ export default function ChatBot() {
               <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" />
             </svg>
           </a>
-          <button type="button" className={styles.iconBtn} onClick={() => setOpen(false)} aria-label="Закрити">
+          <button type="button" className={styles.iconBtn} onClick={close} aria-label="Закрити">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
             <path d="M6 6l12 12" />
             <path d="M18 6L6 18" />
@@ -228,7 +332,7 @@ export default function ChatBot() {
         </div>
       </header>
 
-      <div className={styles.list} ref={listRef}>
+      <div className={styles.list} ref={listRef} role="log">
         {lines.map((l, i) =>
           l.from === "me" ? (
             <div key={i} className={styles.me}>
@@ -236,125 +340,92 @@ export default function ChatBot() {
             </div>
           ) : (
             <div key={i} className={styles.botRow}>
-              {/* Аватар — лише біля першої репліки з кількох поспіль, як у месенджерах */}
-              {lines[i - 1]?.from === "bot" ? <span className={styles.avatarGap} /> : <BotAvatar size={30} />}
-              <div className={styles.bot}>{l.text}</div>
+              <BotAvatar size={30} />
+              <div className={styles.bot}>
+                <BotText text={l.text} />
+                {l.links && l.links.length > 0 && (
+                  <div className={styles.pages}>
+                    {l.links.map((p) =>
+                      p.href.startsWith("/") ? (
+                        <Link key={p.href} href={p.href} className={styles.page} onClick={onPage} data-track="chat-page">
+                          {p.label} <span aria-hidden="true">→</span>
+                        </Link>
+                      ) : (
+                        <a key={p.href} href={p.href} className={styles.page} data-track="chat-call">
+                          {p.label}
+                        </a>
+                      ),
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           ),
         )}
 
         {typing && (
           <div className={styles.botRow}>
-            {lines[lines.length - 1]?.from === "bot" ? <span className={styles.avatarGap} /> : <BotAvatar size={30} />}
-            <div className={styles.typing} aria-label="Іван друкує">
+            <BotAvatar size={30} />
+            <div className={styles.typing} aria-label="Фікс друкує">
               <span />
               <span />
               <span />
             </div>
           </div>
         )}
+
+        {lines.length === 1 && (
+          <div className={styles.chips}>
+            {hints.map((h) => (
+              <button key={h} type="button" className={styles.chip} onClick={() => send(h)}>
+                {h}
+              </button>
+            ))}
+            <button type="button" className={styles.chip} onClick={openForm} data-track="chat-book">
+              Записатись
+            </button>
+          </div>
+        )}
       </div>
 
       <div className={styles.foot}>
-        {step === "symptom" && queued === 0 && (
-          <div className={styles.chips}>
-            {symptoms.map((s) => (
-              <button key={s.id} type="button" className={styles.chip} onClick={() => pickSymptom(s)}>
-                {s.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {step === "model" && queued === 0 && (
-          <div className={styles.chips}>
-            {modelChips.map((m) => (
-              <button key={m} type="button" className={styles.chip} onClick={() => pickModel(m)}>
-                {m}
-              </button>
-            ))}
-            <button type="button" className={styles.chip} onClick={() => setStep("modelText")}>
-              Інша — впишу сам
-            </button>
-          </div>
-        )}
-
-        {(step === "describe" || step === "modelText") && queued === 0 && (
-          <form className={styles.inline} onSubmit={submitDraft}>
-            <label htmlFor="bot-draft" className="visually-hidden">
-              {step === "describe" ? "Що сталося" : "Модель"}
-            </label>
-            <input
-              id="bot-draft"
-              className="field"
-              type="text"
-              autoFocus
-              placeholder={step === "describe" ? "Наприклад: не працює динамік" : "Наприклад: Samsung A54"}
-              value={draft}
-              onChange={(e) => {
-                // Опис — до 500 символів, модель — коротко; спецсимволи відкидаються
-                setDraft(plainText(e.target.value, step === "describe" ? LIMITS.problem : LIMITS.short));
-                setError("");
-              }}
-            />
-            <button type="submit" className="btn btn-accent">
-              Далі
-            </button>
-            <FormError>{error}</FormError>
-          </form>
-        )}
-
-        {step === "contacts" && (
-          <form className={styles.form} onSubmit={send}>
-            <label htmlFor="bot-name" className="visually-hidden">
-              Імʼя
-            </label>
-            <input
-              id="bot-name"
-              className="field"
-              type="text"
-              placeholder="Як до вас звертатись"
-              autoComplete="name"
-              autoFocus
-              value={name}
-              onChange={(e) => {
-                setName(onlyLetters(e.target.value));
-                setError("");
-              }}
-            />
-
-            <label htmlFor="bot-phone" className="visually-hidden">
-              Телефон
-            </label>
-            <PhoneInput
-              id="bot-phone"
-              value={phone}
-              onChange={(v) => {
-                setPhone(v);
-                setError("");
-              }}
-            />
-
-            <FormError>{error}</FormError>
-
-            <button type="submit" className="btn btn-accent btn-lg" disabled={sending}>
-              {sending ? "Надсилаємо…" : "Хай передзвонять"}
-            </button>
-          </form>
-        )}
-
-        {step === "sent" && <TelegramConnect href={telegram} />}
-
-        {step === "sent" && (
-          <a href={site.phones[0].href} className="btn btn-ghost">
-            Або подзвоніть самі: {site.phones[0].label}
-          </a>
-        )}
-
-        {step !== "symptom" && (
-          <button type="button" className={styles.restart} onClick={restart}>
-            {step === "sent" ? "Нове питання" : "Почати спочатку"}
+        <form className={styles.inline} onSubmit={submit}>
+          <label htmlFor="bot-draft" className="visually-hidden">
+            Повідомлення
+          </label>
+          <input
+            id="bot-draft"
+            className="field"
+            type="text"
+            autoComplete="off"
+            enterKeyHint="send"
+            placeholder="Напишіть, що сталося"
+            value={draft}
+            onChange={(e) => setDraft(plainText(e.target.value, LIMITS.problem))}
+          />
+          <button type="submit" className={styles.send} disabled={typing || !draft.trim()} aria-label="Надіслати">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 19V5" />
+              <path d="M5 12l7-7 7 7" />
+            </svg>
           </button>
+        </form>
+
+        {/* Завжди під рукою — навіть коли Фікс не так зрозумів. На старті «Записатись» є серед підказок */}
+        {lines.length > 1 && (
+          <>
+            <div className={styles.book}>
+              <button type="button" className={`btn ${offer ? "btn-accent" : "btn-ghost"}`} onClick={openForm} data-track="chat-book">
+                Записатись
+              </button>
+              <a href={site.phones[0].href} className="btn btn-ghost" data-track="chat-call">
+                {site.phones[0].label}
+              </a>
+            </div>
+            <button type="button" className={styles.restart} onClick={restart}>
+              Почати спочатку
+            </button>
+          </>
         )}
       </div>
     </section>
