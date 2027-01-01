@@ -4,7 +4,7 @@ import { services } from "@/data/services";
 import { consult, newTalk, type Reply } from "@/lib/consultant";
 import { findModel } from "@/lib/phoneModel";
 import { understand } from "@/lib/topics";
-import { MODELS, PHRASES } from "./chat-phrases";
+import { MODELS, NAVIGATION, PHRASES } from "./chat-phrases";
 
 /** Розмова з кількох повідомлень — відповіді по черзі */
 async function chat(...texts: string[]): Promise<Reply[]> {
@@ -80,6 +80,26 @@ describe("фрази Фікса — за його інструкцією", () =>
   });
 });
 
+describe("навігація — приклади у chat-phrases.ts", () => {
+  it.each(NAVIGATION)("«%s» → %j", async (phrase, hrefs) => {
+    const r = await last(phrase);
+    expect(r.links.map((l) => l.href)).toEqual(hrefs);
+    // Форма сама не відкривається поверх сторінки, на яку щойно провели
+    if (hrefs.length > 0) expect(r.autoOpen).toBe(false);
+  });
+
+  it("пам'ятає модель із попередніх повідомлень", async () => {
+    const r = await last("розбив екран на 13", "а скільки коштує");
+    expect(r.links[0]).toEqual({ label: "Ціни на iPhone 13", href: "/modeli/iphone-13" });
+  });
+
+  it("після переходу розмова йде далі", async () => {
+    const r = await last("скільки коштує екран на 13", "хочу записатися");
+    expect(r.autoOpen).toBe(true);
+    expect(r.talk.booking.model).toBe("iPhone 13");
+  });
+});
+
 describe("розмова", () => {
   it("поломка → питає модель → пропонує запис з усім, що дізнався", async () => {
     const [first, second] = await chat("розбив екран", "13");
@@ -105,7 +125,7 @@ describe("розмова", () => {
     expect((await last("розбив екран", "не знаю")).autoOpen).toBe(true);
   });
 
-  it.each(["хочу поміняти екран", "заміна батареї", "треба замінити акумулятор на 11", "хочу записатися", "полагодьте телефон", "хочу поміняти екран, скільки коштує?"])(
+  it.each(["хочу поміняти екран", "заміна батареї", "треба замінити акумулятор на 11", "хочу записатися", "полагодьте телефон"])(
     "«%s» — кнопка й таймер", async (text) => {
       expect(await last(text)).toMatchObject({ offer: true, autoOpen: true });
     });
@@ -122,6 +142,10 @@ describe("розмова", () => {
     expect(say).toContain("4 місяці");
     expect(say).toContain("18:00");
     expect(say.match(/\p{Extended_Pictographic}/gu)).toHaveLength(1);
+  });
+
+  it("хоче ремонт і питає ціну — відповідь і яскрава кнопка, але без таймера", async () => {
+    expect(await last("хочу поміняти екран, скільки коштує?")).toMatchObject({ offer: true, autoOpen: false });
   });
 
   it("відмова після запрошення скасовує таймер", async () => {

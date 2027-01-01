@@ -8,6 +8,8 @@ export const CLICK_LABELS: Record<string, string> = {
   "book-link": "«Записатись» біля послуги чи моделі",
   login: "Шапка: «Вхід»",
   "chat-open": "«Консультація» (бот)",
+  "chat-bubble": "Бот: хмаринка біля кнопки",
+  "chat-page": "Бот: кнопка на сторінку",
   "chat-book": "Бот: «Записатись»",
   "chat-call": "Бот: телефон біля «Записатись»",
   "footer-call": "Підвал: телефон",

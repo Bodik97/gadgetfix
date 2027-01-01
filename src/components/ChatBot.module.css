@@ -1,9 +1,76 @@
 /* ---------- Кнопка виклику ---------- */
-.launcher {
+.dock {
   position: fixed;
   right: 18px;
   bottom: 18px;
   z-index: 45;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: flex-end;
+  gap: 10px;
+  /* Порожнє місце навколо хмаринки не перехоплює натискання */
+  pointer-events: none;
+}
+
+.dock > * {
+  pointer-events: auto;
+}
+
+/* Хмаринка ліворуч від кнопки: над кнопкою — стрілка «нагору» */
+.bubble {
+  display: flex;
+  align-items: flex-start;
+  max-width: 300px;
+  border: 1px solid var(--border-active);
+  border-radius: 18px;
+  border-bottom-right-radius: 5px;
+  background: var(--bg-elevated);
+  box-shadow: 0 10px 30px var(--shadow-color);
+  animation: bubbleIn .25s ease-out;
+}
+
+.bubbleText {
+  padding: 12px 0 12px 15px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bubbleClose {
+  display: grid;
+  place-items: center;
+  flex: none;
+  /* 44px — зона дотику */
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.bubbleClose:hover {
+  color: var(--text);
+}
+
+.bubbleText:focus-visible,
+.bubbleClose:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -3px;
+  border-radius: 14px;
+}
+
+@keyframes bubbleIn {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
+.launcher {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 9px;
@@ -252,7 +319,39 @@
   outline-offset: 2px;
 }
 
+/* Кнопки на сторінки сайту під реплікою */
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.page {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--accent-text);
+  border-radius: var(--r-pill);
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.page:hover {
+  background: rgb(var(--lime-rgb) / .12);
+  color: var(--accent-text);
+}
+
+.page:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .link {
+  white-space: nowrap;
   color: var(--accent-text);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -277,10 +376,16 @@
 
 @media (max-width: 860px) {
   /* Нижня навігація займає низ екрана — піднімаємось над нею */
-  .launcher {
+  .dock {
+    left: 14px;
     right: 14px;
     bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-    padding: 12px 16px;
+    gap: 8px;
+  }
+
+  .bubbleText {
+    padding: 9px 0 9px 13px;
+    font-size: 13.5px;
   }
 
   .launcherLabel {
@@ -305,6 +410,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .bubble {
+    animation: none;
+  }
+
   .typing span {
     animation: none;
     opacity: .6;

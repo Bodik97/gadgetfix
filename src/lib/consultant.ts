@@ -1,6 +1,7 @@
+import { contacts, devicePage, pages, servicePage, type PageLink } from "@/data/botPages";
 import * as script from "@/data/botScript";
 import { findModel } from "./phoneModel";
-import { isDanger, isInfo, isSymptom, understand, type Danger } from "./topics";
+import { isDanger, isInfo, isSymptom, understand, type Danger, type Info } from "./topics";
 import { LIMITS } from "./validate";
 
 /**
@@ -13,7 +14,14 @@ import { LIMITS } from "./validate";
  * «Записатись» і таймер лишаються як є; додати треба буде обробку збою мережі.
  */
 
-export type Line = { from: "bot" | "me"; text: string };
+export type Line = {
+  from: "bot" | "me";
+  text: string;
+  /** Кнопки під реплікою. Сторінку відкриває лише натискання клієнта */
+  links?: PageLink[];
+  /** Є пароль чи номер картки — такого не зберігаємо */
+  secret?: boolean;
+};
 
 /** Що вже відомо — підставляється у форму запису */
 export type Booking = { service: string; model: string; problem: string };
@@ -36,12 +44,46 @@ export type Talk = {
 
 export type Reply = {
   say: string;
+  links: PageLink[];
   talk: Talk;
   /** Виділити кнопку «Записатись» */
   offer: boolean;
   /** Форма може відкритись сама, коли клієнт не натиснув */
   autoOpen: boolean;
+  /** У повідомленні клієнта був пароль чи номер картки */
+  secret: boolean;
 };
+
+/** Сторінка, на якій є відповідь; нічого не вигадуємо — лише з botPages.ts */
+async function linksFor(topic: Info, { service, model }: Booking): Promise<PageLink[]> {
+  const list = (link: PageLink | null, other: PageLink) => [link ?? other];
+  switch (topic) {
+    case "price":
+      return list((await devicePage(model)) ?? servicePage(service), pages.prices);
+    case "cando":
+      return list(servicePage(service) ?? (await devicePage(model)), pages.services);
+    case "warranty":
+      return list(servicePage(service, "#vhodyt"), pages.services);
+    case "services":
+      return [pages.services];
+    case "mail":
+      return [pages.mail];
+    case "parcel":
+      return [pages.parcel];
+    case "status":
+      return [pages.status];
+    case "payment":
+    case "diagnostics":
+    case "duration":
+      return [pages.faq];
+    case "contacts":
+    case "address":
+    case "hours":
+      return contacts;
+    case "discount":
+      return [];
+  }
+}
 
 export const newTalk: Talk = {
   booking: { service: "", model: "", problem: "" },
@@ -84,13 +126,15 @@ export async function consult(talk: Talk, text: string, history: Line[]): Promis
   // «Самсунг» без номера приймаємо, якщо модель уже питали
   const modelKnown = Boolean(booking.model) && (model?.exact || talk.askedModel || (!model && Boolean(talk.booking.model)));
 
-  const reply = (say: string, next: Partial<Talk> & { offer?: boolean; autoOpen?: boolean } = {}): Reply => {
-    const { offer = false, autoOpen = false, ...rest } = next;
+  const reply = (say: string, next: Partial<Talk> & { offer?: boolean; autoOpen?: boolean; links?: PageLink[] } = {}): Reply => {
+    const { offer = false, autoOpen = false, links = [], ...rest } = next;
     return {
       say: say.replace("{model}", booking.model),
       talk: { booking, known, danger, askedModel: false, invited: false, misses: 0, used, ...rest },
+      links,
       offer: offer || autoOpen,
       autoOpen,
+      secret: u.secret,
     };
   };
   const ready = { offer: true, autoOpen: true, invited: true };
@@ -102,7 +146,10 @@ export async function consult(talk: Talk, text: string, history: Line[]): Promis
     const first = pick(u.topic, script.talk[u.topic]);
     // Смайлик — один на відповідь, тож із другої частини прибираємо
     const second = u.also && pick(u.also, script.talk[u.also]).replace(/ ?\p{Extended_Pictographic}/gu, (m, at: number, all: string) => (/^\s*\p{Lu}/u.test(all.slice(at + m.length)) ? "." : ""));
-    return reply([first, second].filter(Boolean).join(" "), u.wants ? ready : {});
+    // Форма сама не відкривається: вона закрила б відповідь і кнопку на сторінку
+    const found = [...(await linksFor(u.topic, booking)), ...(u.also ? await linksFor(u.also, booking) : [])];
+    const links = found.filter((l, i) => found.findIndex((x) => x.href === l.href) === i);
+    return reply([first, second].filter(Boolean).join(" "), { links, offer: u.wants, invited: u.wants });
   }
 
   switch (u.topic) {
@@ -114,6 +161,7 @@ export async function consult(talk: Talk, text: string, history: Line[]): Promis
     case "human":
     case "thanks":
     case "greeting":
+    case "help":
     case "other":
       // «Привіт, у мене 13» — про модель відповідаємо нижче
       if (model && (u.topic === "greeting" || u.topic === "thanks")) break;

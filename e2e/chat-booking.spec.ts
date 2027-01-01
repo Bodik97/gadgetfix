@@ -40,7 +40,7 @@ test.beforeEach(async ({ page }) => {
 
 test("підказки є лише на старті, натиснута стає повідомленням", async ({ page }) => {
   await openChat(page);
-  await expect(chat(page).getByText(/Я Фікс, цифровий помічник/)).toBeVisible();
+  await expect(chat(page).getByText(/Я Фікс, цифровий помічник GadgetFix\. Підкажу, що з телефоном/)).toBeVisible();
   await expect(chat(page).getByText(/Бот-помічник/)).toBeVisible();
   await chat(page).getByRole("button", { name: "Не заряджається" }).click();
   await page.clock.runFor(600);
@@ -123,12 +123,6 @@ test("поки клієнт пише, відлік стоїть і почина�
   await expect(form(page)).toBeHidden();
   await page.clock.runFor(6_000);
   await expect(form(page)).toBeVisible();
-});
-
-test("сторінка цін і телефон у відповіді — посилання", async ({ page }) => {
-  await openChat(page);
-  await write(page, "скільки коштує екран");
-  await expect(chat(page).getByRole("link", { name: "Послуги й ціни" })).toHaveAttribute("href", "/poslugy");
 });
 
 test("через 20 секунд відкривається сама — один раз, і після хрестика кнопка з телефоном лишаються", async ({ page }) => {
