@@ -8,7 +8,7 @@
   align-items: center;
   gap: 9px;
   min-height: 52px;
-  padding: 12px 20px;
+  padding: 8px 20px 8px 9px;
   border-radius: var(--r-pill);
   border: 0;
   background: var(--accent);
@@ -38,6 +38,7 @@
   width: min(380px, calc(100vw - 32px));
   max-height: min(600px, calc(100dvh - 120px));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
   border-radius: 24px;
   border: 1px solid var(--border-active);
@@ -119,23 +120,13 @@
   line-height: 1.5;
 }
 
-/* Репліка Івана: аватар ліворуч, бульбашка поруч */
+/* Репліка Фікса: аватар ліворуч, бульбашка поруч */
 .botRow {
   justify-self: start;
   display: flex;
   align-items: flex-end;
   gap: 8px;
   max-width: 92%;
-}
-
-.avatar {
-  flex: none;
-  border-radius: 50%;
-}
-
-.avatarGap {
-  flex: none;
-  width: 30px;
 }
 
 .bot {
@@ -185,6 +176,7 @@
   padding: 14px 16px;
   border-top: 1px solid var(--border);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -218,20 +210,52 @@
   outline-offset: 2px;
 }
 
-.form {
-  display: grid;
-  gap: 10px;
-}
-
-/* Одне поле й кнопка «Далі» в рядок; помилка — під ними на всю ширину */
-.inline {
-  display: grid;
-  grid-template-columns: 1fr auto;
+/* «Записатись» і телефон поруч — і на екрані 320 px */
+.book {
+  display: flex;
   gap: 8px;
 }
 
-.inline > :global(.form-error) {
-  grid-column: 1 / -1;
+.book > :global(.btn) {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 10px 8px;
+  white-space: nowrap;
+}
+
+/* Поле повідомлення й кнопка «Надіслати» в рядок */
+.inline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  border: 1px solid var(--accent-edge);
+  border-radius: var(--r-field);
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+
+.send:disabled {
+  opacity: .45;
+  cursor: default;
+}
+
+.send:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.link {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .restart {

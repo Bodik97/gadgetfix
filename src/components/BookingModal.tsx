@@ -8,9 +8,21 @@ import Logo from "./Logo";
 import { services } from "@/data/services";
 import styles from "./BookingModal.module.css";
 
-type Opener = (preset?: { service?: string; model?: string }) => void;
+type Preset = {
+  service?: string;
+  model?: string;
+  /** Модель клієнт назвав сам — показати її у формі, щоб міг виправити */
+  editModel?: boolean;
+  /** Що трапилось — словами клієнта */
+  problem?: string;
+  /** Звідки відкрили форму — майстер побачить це на початку опису */
+  note?: string;
+};
+
+type Opener = (preset?: Preset) => void;
 
 const BookingContext = createContext<Opener | null>(null);
+const BookingOpenContext = createContext(false);
 
 /** Відкрити вікно запису з будь-якої кнопки на сторінці */
 export function useBooking(): Opener {
@@ -19,9 +31,14 @@ export function useBooking(): Opener {
   return open ?? (() => {});
 }
 
+/** Чи відкрите зараз вікно запису */
+export function useBookingOpen(): boolean {
+  return useContext(BookingOpenContext);
+}
+
 export default function BookingProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
-  const [preset, setPreset] = useState<{ service?: string; model?: string }>({});
+  const [preset, setPreset] = useState<Preset>({});
   const ref = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   const { isSignedIn } = useAuthState();
@@ -58,7 +75,7 @@ export default function BookingProvider({ children }: { children: React.ReactNod
 
   return (
     <BookingContext.Provider value={openWith}>
-      {children}
+      <BookingOpenContext.Provider value={open}>{children}</BookingOpenContext.Provider>
 
       <dialog
         ref={ref}
@@ -91,7 +108,8 @@ export default function BookingProvider({ children }: { children: React.ReactNod
           {open && (
             <BookingForm
               source="landing"
-              model={preset.model}
+              model={preset.editModel ? undefined : preset.model}
+              editModel={preset.editModel ? (preset.model ?? "") : undefined}
               select={{
                 name: "service",
                 label: "Що сталося",
@@ -99,6 +117,8 @@ export default function BookingProvider({ children }: { children: React.ReactNod
                 options: services.map((s) => s.title),
               }}
               initialChoice={preset.service}
+              initialProblem={preset.problem}
+              note={preset.note}
               bare
               simple
               submitLabel="Записатись"

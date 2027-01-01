@@ -20,9 +20,15 @@ type Props = {
   select?: { name: "model" | "service"; label: string; placeholder: string; options: string[] };
   /** Модель уже відома (сторінка моделі) — списку немає, значення йде в заявку як є */
   model?: string;
+  /** Модель із чату: окреме поле, щоб клієнт її бачив і міг виправити */
+  editModel?: string;
   submitLabel?: string;
   /** Початковий вибір, коли він відомий наперед — напр. у вікні запису */
   initialChoice?: string;
+  /** Опис поломки, коли він відомий наперед — напр. із чату */
+  initialProblem?: string;
+  /** Службова позначка для майстра: дописується перед описом, у формі її не видно */
+  note?: string;
   /** У модальному вікні рамку дає саме вікно — друга не потрібна */
   bare?: boolean;
   /** Форма з кнопки: лише імʼя й телефон, решта — за посиланням «Додати деталі» */
@@ -40,12 +46,16 @@ function BookingFormInner({
   source,
   select,
   model,
+  editModel,
   submitLabel = "Записатись на діагностику",
   initialChoice = "",
+  initialProblem = "",
+  note,
   bare,
   simple = false,
   subtitle = "Впишіть імʼя й телефон — передзвонимо до 25 хвилин. Модель і опис допоможуть одразу назвати ціну.",
-  problemMax = LIMITS.problem,
+  // Сервер обрізає опис за спільним лімітом — місце під позначку лишаємо одразу
+  problemMax = LIMITS.problem - (note ? note.length + 2 : 0),
 }: Props & { initialChoice?: string }) {
   // Форма буває на сторінці двічі — у тексті й у вікні запису; з однаковими id
   // підпис поля у вікні вів би до поля під ним
@@ -53,7 +63,8 @@ function BookingFormInner({
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [choice, setChoice] = useState(initialChoice);
-  const [problem, setProblem] = useState("");
+  const [ownModel, setOwnModel] = useState(editModel ?? "");
+  const [problem, setProblem] = useState(initialProblem.slice(0, problemMax));
   const [errors, setErrors] = useState<Errors>({});
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
@@ -63,7 +74,7 @@ function BookingFormInner({
   const [claim, setClaim] = useState<number | null>(null);
   // Обовʼязкові лише імʼя й телефон. У простій формі решта ховається, щоб не
   // лякати; відкрита одразу, коли послугу вже обрали кнопкою на сайті
-  const [details, setDetails] = useState(!simple || Boolean(initialChoice));
+  const [details, setDetails] = useState(!simple || Boolean(initialChoice || initialProblem || editModel));
 
   const fail = (patch: Errors) => setErrors((e) => ({ ...e, ...patch }));
 
@@ -71,6 +82,7 @@ function BookingFormInner({
     setName("");
     setPhone("");
     setChoice("");
+    setOwnModel("");
     setProblem("");
     setErrors({});
     setError("");
@@ -98,10 +110,11 @@ function BookingFormInner({
         body: JSON.stringify({
           name,
           phone,
-          problem,
+          problem: [note, problem].filter(Boolean).join(": "),
           source,
           ...(select ? { [select.name]: choice } : {}),
           ...(model ? { model } : {}),
+          ...(editModel !== undefined ? { model: ownModel } : {}),
         }),
       });
       if (!res.ok) throw new Error(String(res.status));
@@ -224,6 +237,21 @@ function BookingFormInner({
           <button type="button" className={styles.more} onClick={() => setDetails(true)}>
             Додати деталі — необов&apos;язково
           </button>
+        )}
+
+        {details && editModel !== undefined && (
+          <div className={styles.row}>
+            <label htmlFor={`${uid}-model`}>Модель</label>
+            <input
+              id={`${uid}-model`}
+              className="field"
+              type="text"
+              placeholder="Наприклад: iPhone 13"
+              maxLength={LIMITS.short}
+              value={ownModel}
+              onChange={(e) => setOwnModel(plainText(e.target.value, LIMITS.short))}
+            />
+          </div>
         )}
 
         {details && select && (
