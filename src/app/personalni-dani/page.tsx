@@ -7,7 +7,7 @@ import { owner, ownerName } from "@/data/owner";
 import styles from "./page.module.css";
 
 /** Дата цієї редакції — міняти разом із суттєвими змінами тексту */
-const REVISION = "22 жовтня 2026";
+const REVISION = "1 січня 2027";
 
 export const metadata: Metadata = {
   title: "Персональні дані — що збираємо і навіщо",
@@ -399,6 +399,10 @@ export default function PersonalDataPage() {
               Чинна редакція — від {REVISION}. Якщо зміниться щось суттєве — що збираємо, кому
               передаємо чи скільки зберігаємо, — оновимо дату вгорі сторінки й опишемо, що саме
               змінилось.
+            </p>
+            <p>
+              <b>{REVISION}.</b> Додали пункт про помічника Фікса: де зберігається розмова з ним і
+              що з неї потрапляє у вашу заявку.
             </p>
           </section>
 
